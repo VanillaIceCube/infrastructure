@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file.
 
 ## 2026-11-28
 
+### Added
+
+- Add an architecture guide and document JudeVerse ownership, human-first engineering, cross-repository parity, ticket tracking, and verification.
+- Document how to keep tickets current through decisions and implementation pivots, and what evidence closes them after production deployment.
+- Document optional production verification with the DigitalOcean Docker Agent.
+
 ### Changed
 
 - Apply the accepted internal `@main` exception to CodeQL Actions reports before upload.
