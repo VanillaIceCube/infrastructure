@@ -22,6 +22,7 @@ and MacroMapper. Each application owns its own backend, data, and releases.
 
 ## 📚 Documentation
 
+- **[Architecture](ARCHITECTURE.md):** See how the components fit together.
 - **[Gateway](gateway/README.md):** Configure routes.
 - **[Releases](deploy/README.md):** Deploy an application.
 - **[GitHub setup](.github/_README.md):** Configure CI.
