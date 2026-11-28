@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## 2026-11-28
 
+### Fixed
+
+- Pin the shared gateway to Nginx 1.31.10 Alpine slim to fix the HTTP/2 and TLS 1.3 vulnerabilities tracked in [#155](https://github.com/VanillaIceCube/infrastructure/issues/155).
+
 ### Changed
 
 - Apply the accepted internal `@main` exception to CodeQL Actions reports before upload.
