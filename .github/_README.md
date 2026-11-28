@@ -38,6 +38,19 @@ Missing credentials and unavailable review evidence fail visibly. Existing secre
 values are not recoverable from GitHub; use the original credentials through the
 owner's approved process. Never weaken checks to make setup pass.
 
+## Ticket structure
+
+| Part | What to record |
+| --- | --- |
+| Body | Keep the agreed goal, scope, remaining work, acceptance criteria, and verification steps current. A broad audit can stay one sentence until specific changes are agreed. |
+| Decisions and pivots | At each decision or change of approach, record what changed, why, and any blocker or follow-up. Keep a short history of superseded decisions and identify proposals awaiting a decision. |
+| Planning | Maintain the assignee, status, type, priority, domain, and size in the native issue fields. Preserve existing routing and labels. |
+| Relationships | Link actual parents, dependencies, and related tickets. Use peer links for the same change in different repositories. |
+| Development | Link the published working branch. Reference the implementing PR by URL on the ticket while production is pending. |
+| Completion | Record the deployed revision, successful `env-prod` deployment, and acceptance evidence. If the DigitalOcean Docker Agent helped verify production, include the relevant observation. |
+
+**Example acceptance criterion** — An operator can find the gateway guide and distinguish gateway promotion from application promotion.
+
 ## ⚙️ Repository setup
 
 <a id="-identity-and-credentials"></a>
