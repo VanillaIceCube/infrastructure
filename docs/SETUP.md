@@ -1,0 +1,23 @@
+# Infrastructure setup
+
+## 💻 Local development
+
+Use Node.js 24 for GitHub automation and uv for the Python gateway and release tools. From the repository root, install the locked dependencies.
+
+```sh
+npm ci --prefix .github --ignore-scripts --no-audit --no-fund
+uv sync --locked
+```
+
+## 🧪 Verify locally
+
+Run `node .github/scripts/run-automation-tests.js` for the automation suite and `docker compose config --quiet` to validate the gateway Compose model. Use a disposable Docker environment for gateway integration and release tests. [Workflow diagnostics](../.github/workflows/README.md#-checks-and-diagnostics) · [Gateway checks](../gateway/README.md#checks)
+
+## ⚙️ Repository settings
+
+Infrastructure owns the shared gateway, release tooling and reusable CI gates. Enable advanced CodeQL, the dependency graph, Dependabot alerts and security updates, and available secret scanning and push protection. RoboCop uses this repo's native issue fields. [Pipeline and workflow contracts](../.github/_README.md) · [Ticket fields](TICKETS.md)
+
+- **Reviewer credentials.** The installed Apps are Obi-Wan (`4276219`), Lint Eastwood (`4271110`) and RoboCop (`4271112`). Configure their IDs as Actions variables and set `OPENAI_REVIEWERS_PROJECT_ID` to the Infrastructure reviewer project. Each reviewer uses its own App PEM and OpenAI key. Store all six secrets in both Actions and Dependabot. Keep gateway SSH credentials in their deployment store. [Reviewer and triage interfaces](https://github.com/VanillaIceCube/agent-hub/blob/main/.github/workflows/README.md)
+- **Branch protection.** Both `main` and `env-prod` require PRs. On `main`, require resolved review threads, `Required CI` and `Dependabot Policy`. Verify the policy on a successful current-head PR before activating native auto-merge. Gateway promotion remains owner-authorized. [Protected Dependabot policy](../.github/workflows/README.md#protected-dependabot-auto-merge)
+- **Verification after settings changes.** Confirm the independent checks and three native review identities on a same-repository PR and a Dependabot PR. After the authorized merge, check the CodeQL baseline and RoboCop's access to alerts and issue fields. [Workflow diagnostics](../.github/workflows/README.md#-checks-and-diagnostics)
+- **Host and release setup.** For gateway certificates, networks and the deployment identity, use the gateway guide. For the launcher and its application contract, use the release guide. [Gateway setup](../gateway/README.md) · [Shared releases](../deploy/README.md)
