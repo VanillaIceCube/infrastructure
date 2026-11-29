@@ -7,7 +7,7 @@
 ## 🔍 On pull requests
 
 ```mermaid
-flowchart LR
+flowchart TD
     pr["PR to any branch except env-prod<br/>Opened, updated, reopened or ready for review"]
     subgraph gates["Independent gates"]
         lints["Lints<br/>Infrastructure lint"]
@@ -82,3 +82,9 @@ flowchart TD
     malware --> advisory["Classify malware advisories"]
     feed & deps & advisory --> triage["RoboCop reconciles each feed<br/>with issues in the calling repo"]
 ```
+
+<a id="manual-alert-runs"></a>
+
+### Run alert workflows manually
+
+In the repository’s **Actions** tab, select the alert workflow and run it on `main`. **Vulnerability Alert** and **Malware Alert** reconcile their feeds with the repository’s tickets. For **CodeQL Alert**, enable `scan_only` to run a full scan and upload results. Leave it disabled to reconcile existing CodeQL alerts with tickets.
