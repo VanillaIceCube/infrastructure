@@ -426,7 +426,7 @@ test("the policy checks the job contexts emitted by every Required CI dependency
     for (const [id, job] of Object.entries(children)) {
       // The application path detector and its dependents do not run on an Infrastructure PR.
       if (caller.with?.application === false &&
-          (job.if === "inputs.application" || job.if === "always() && inputs.application" || job.needs === "changes")) continue;
+          (["changes", "lint-results", "test-results"].includes(id) || job.needs === "changes")) continue;
       if (dependency === "codeql" && id === "aggregate") {
         assert.equal(caller.with.scan_only, true);
         assert.equal(job.if, "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only");
@@ -457,10 +457,7 @@ test("privileged workflow uses only main code and verified metadata, with no imm
   assert.doesNotMatch(source, /pulls\.merge|mergePullRequest\(/);
   const orchestrator = fs.readFileSync(path.join(workflows, "ci-orchestrator.yml"), "utf8");
   assert.doesNotMatch(orchestrator, /uses: .*ci-auto-merge.yml/);
-  assert.match(orchestrator, /Verify branch rules are readable with the workflow token/);
-  assert.ok(orchestrator.includes("uses: ./.github/actions/verify-branch-rules"));
-  const probe = fs.readFileSync(require.resolve("../../actions/verify-branch-rules/verify-branch-rules"), "utf8");
-  assert.match(probe, /expectedHeadOid/);
+  assert.match(source, /enablePullRequestAutoMerge\(input: \{pullRequestId: \$id, expectedHeadOid: \$head/);
   assert.match(orchestrator, /needs: \[lints, tests, codeql, dependency-vulnerability, secrets, code-review, build-review, security-review\]/);
   assert.match(workflow, /vulnerability-alerts: read/);
   assert.match(workflow, /checks: write/);
@@ -525,20 +522,37 @@ test("application policy requires each native reviewer check and honors the matc
     const h = harness();
     h.pr.head.repo.full_name = h.pr.base.repo.full_name = "owner/notoli";
     h.context.repo.repo = "notoli";
-    const names = ["Lints / Detect Changes", "Lints / Lint Results", "Tests / Detect Changes",
+    const names = ["Required CI", "Lints / Detect Changes", "Lints / Lint Results", "Tests / Detect Changes",
       "Tests / Test Results", "CodeQL / Detect CodeQL Scope", "Vulnerability / Vulnerability", "Malware / Malware",
-      "Auto Merge", "Secret scan / Gitleaks", "Lints / Lint Backend (Ruff)", ...Object.values(reviewers)];
-    h.rules[1].parameters.required_status_checks = [...names.map(context => ({ context })),
+      "Secret scan / Gitleaks", "Tests / Development image builds",
+      "Lints / Lint Backend (Ruff)", ...Object.values(reviewers)];
+    const direct = names.filter(name => name !== "Secret scan / Gitleaks" && name !== "Tests / Development image builds");
+    h.rules[1].parameters.required_status_checks = [...direct.map(context => context === "Required CI"
+      ? { context, integration_id: 15368 } : { context }),
       { context: policyContext, integration_id: 15368 }];
     h.checks = [...h.checks.filter(check => check.name === policyContext), ...names.map((name, id) => ({
       id, name, status: "completed", conclusion: "success", app: { id: 15368, slug: "github-actions" },
     }))];
     h.checks.find(check => check.name === "Lints / Lint Backend (Ruff)").conclusion = "skipped";
+    h.checks.find(check => check.name === "Tests / Development image builds").conclusion = "skipped";
     return h;
   }
   const allowed = appHarness();
   allowed.files = [{ filename: "README.md" }];
-  await enableAutoMerge(allowed);
+  assert.equal(await enableAutoMerge(allowed), "enabled");
+  const missingAggregate = appHarness();
+  const requirements = missingAggregate.rules[1].parameters.required_status_checks;
+  requirements.splice(requirements.findIndex(check => check.context === "Required CI"), 1);
+  await assert.rejects(enableAutoMerge(missingAggregate), /Required CI must be required/);
+  assert.equal(missingAggregate.calls.length, 0);
+  const badSecretScan = appHarness();
+  badSecretScan.checks.find(check => check.name === "Secret scan / Gitleaks").conclusion = "failure";
+  await assert.rejects(enableAutoMerge(badSecretScan), /Secret scan \/ Gitleaks/);
+  const imageBuild = appHarness();
+  imageBuild.files = [{ filename: "frontend/package-lock.json" }];
+  await assert.rejects(enableAutoMerge(imageBuild), /Tests \/ Development image builds/);
+  imageBuild.checks.find(check => check.name === "Tests / Development image builds").conclusion = "success";
+  assert.equal(await enableAutoMerge(imageBuild), "enabled");
   for (const filename of ["backend/uv.lock", ".github/workflows/ci-orchestrator.yml"]) {
     const changed = appHarness();
     changed.files = [{ filename }];

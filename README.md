@@ -22,10 +22,15 @@ and MacroMapper. Each application owns its own backend, data, and releases.
 
 ## 📚 Documentation
 
-- [Gateway and routing](gateway/README.md) — configuration and routing ownership.
-- [Application release standard](deploy/README.md) — shared release tooling.
-- [GitHub setup and workflows](.github/_README.md) — configuration and automation.
-- [Changelog](CHANGELOG.md) — project updates.
+- **[Architecture](docs/ARCHITECTURE.md):** See how the components fit together.
+- **[Agent guide](AGENTS.md):** Follow the working agreements.
+- **[Gateway](gateway/README.md):** Configure routes.
+- **[Releases](deploy/README.md):** Deploy an application.
+- **[Tickets](docs/TICKETS.md):** Write and update tickets.
+- **[Setup](docs/SETUP.md):** Configure the repository.
+- **[Workflows](docs/WORKFLOWS.md):** Follow the pipelines.
+- **[Maintenance](docs/MAINTENANCE.md):** Maintain the automation.
+- **[Changelog](CHANGELOG.md):** See what changed.
 
 ## 📜 License
 
