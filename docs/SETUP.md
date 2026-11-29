@@ -15,6 +15,29 @@ uv sync --locked
 
 Run `node .github/scripts/run-automation-tests.js` for the automation suite and `docker compose config --quiet` to validate the gateway Compose model. Use a disposable Docker environment for gateway integration and release tests. [Workflow diagnostics](MAINTENANCE.md#-checks-and-diagnostics) · [Gateway checks](../gateway/README.md#checks)
 
+### Playwright MCP
+
+Set up Playwright MCP once on the machine that runs Codex. You need Node.js 20 or later, npm, and a supported browser. Codex launches the server with an isolated browser profile. [Playwright MCP setup](https://github.com/microsoft/playwright-mcp#codex)
+
+On Windows, run this in PowerShell with the Codex desktop CLI available. It uses the active Node installation and keeps generated browser artifacts in the temporary directory.
+
+```powershell
+$node = (Get-Command node.exe -CommandType Application).Source
+$npx = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npx-cli.js'
+$outputDir = Join-Path $env:TEMP 'codex-playwright-mcp'
+codex.exe mcp add playwright -- $node $npx -y '@playwright/mcp@0.0.86' --isolated --output-dir $outputDir
+```
+
+On macOS or Linux, use the `codex` and `npx` commands on your `PATH`.
+
+```sh
+codex mcp add playwright -- npx -y '@playwright/mcp@0.0.86' --isolated --output-dir "${TMPDIR:-/tmp}/codex-playwright-mcp"
+```
+
+Restart Codex and type `/mcp` to confirm `playwright` is connected. Use a disposable test gateway and the affected local app for browser routing checks. Follow the [gateway verification guide](../gateway/README.md#checks) for the existing integration checks. [Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=app#connect-codex-to-an-mcp-server)
+
+> Use Playwright MCP to open the disposable gateway URL I provide. Verify that the configured route reaches the expected local frontend and report the final URL and page.
+
 ## ⚙️ Repository settings
 
 Infrastructure owns the shared gateway, release tooling and reusable CI gates. Enable advanced CodeQL, the dependency graph, Dependabot alerts and security updates, and available secret scanning and push protection. RoboCop uses this repo's native issue fields. [Pipeline and workflow contracts](WORKFLOWS.md) · [Ticket fields](TICKETS.md)

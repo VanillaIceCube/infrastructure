@@ -32,6 +32,17 @@ Write code that a human maintainer can read, debug, and own. A reviewer should b
 - Compare the proposed change with the corresponding implementation or convention in JudeVerse. Use [FullStackTemplate](https://github.com/VanillaIceCube/fullstack-template) for shared app foundations, [Infrastructure](https://github.com/VanillaIceCube/infrastructure) for CI and releases, and [AgentHub](https://github.com/VanillaIceCube/agent-hub) for reviewers and triage. Compare both sister apps, [Notoli](https://github.com/VanillaIceCube/notoli) and [MacroMapper](https://github.com/VanillaIceCube/macromapper), when they implement the same behavior.
 - **Flag a core change** when it alters a shared contract, default, or convention. Tell the owner what is changing, which repo owns it, and which repos need the same update for parity. Call out any intentional exception and its reason. Keep the current task within its agreed scope and wait for explicit direction before opening rollout tickets or changing other repositories.
 
+### Library Documentation
+
+Use Context7 when working with unfamiliar, version-sensitive, or recently updated libraries and APIs.
+
+- Check the project's installed dependency version first.
+- Consult the official documentation for that version if Context7 is unavailable or its results do not cover the installed version.
+- Prefer native library capabilities over custom implementations.
+- Avoid deprecated APIs and unnecessary compatibility wrappers.
+- Do not upgrade dependencies solely to match documentation examples.
+- Keep Context7 queries focused on public APIs. Exclude secrets and proprietary code.
+
 ### Review and verification
 
 - Test observable behavior with realistic inputs and focused assertions. Mock external boundaries where needed. Preserve meaningful coverage when simplifying tests.
@@ -62,3 +73,4 @@ Use the existing ticket when it covers the task. Keep its description, fields, a
 - After an authorized production deployment, the DigitalOcean Docker Agent can help verify what is running. Compare the observed gateway image digest with the release record and check the readiness evidence relevant to the ticket. Record what was observed alongside the deployed revision and the acceptance checks.
 - For routing changes, validate `docker compose -f compose.yml config --quiet` and run the gateway integration test in a disposable environment. [Gateway checks](gateway/README.md)
 - For shared release changes, run the release suite and verify source parity and the affected consumer suites. For automation, run `node .github/scripts/run-automation-tests.js` with the locked dependencies installed. [Release verification](deploy/README.md)
+- Use Playwright MCP to verify browser-visible routing changes against a disposable test gateway. [Playwright MCP setup](docs/SETUP.md#playwright-mcp)
