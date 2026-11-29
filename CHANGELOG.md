@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- Map repository file placement and document contributor agreements for readable code, ownership and parity across JudeVerse. [Architecture](docs/ARCHITECTURE.md) · [Contributor guide](AGENTS.md)
+- Map repository file placement and document contributor agreements for readable code, focused documentation, ownership and parity across JudeVerse. [Architecture](docs/ARCHITECTURE.md) · [Contributor guide](AGENTS.md)
 - Document issue fields, relationships and status changes around a plain description. [Ticket structure](docs/TICKETS.md)
 - Diagram GitHub pipelines by trigger and document automation upkeep. [Workflows](docs/WORKFLOWS.md) · [Maintenance](docs/MAINTENANCE.md)
 - Document local setup and optional production checks with the DigitalOcean Docker Agent. [Setup](docs/SETUP.md) · [Verification](AGENTS.md#-verification)
