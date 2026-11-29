@@ -37,7 +37,8 @@ Write code that a human maintainer can read, debug, and own. A reviewer should b
 - Test observable behavior with realistic inputs and focused assertions. Mock external boundaries where needed. Preserve meaningful coverage when simplifying tests.
 - Read the final diff as the next maintainer. Trace the normal path and a failure path. Look for duplicated rules, unnecessary branches, and layers you can remove while preserving behavior.
 - Follow the boundaries in [ARCHITECTURE.md](docs/ARCHITECTURE.md). When a requested change moves ownership, changes which components depend on each other, or alters a documented flow, identify affected consumers and update the architecture and implementation in the same PR. Surface consequential design decisions for owner review.
-- Keep the owning guide current. For changes affecting users, contributors, or operators, update [CHANGELOG.md](CHANGELOG.md) in the same PR and describe the effect on the reader. Use the existing date or add one newest-first. Include only categories that have entries, in this order: Added, Fixed, Changed, Removed.
+- Before editing docs, check what the repository already covers. Update the owning guide when a change makes it inaccurate or when readers need new information to understand or act on the change. Link to existing guidance where it covers the detail. Cut filler and repetition.
+- For changes affecting users, contributors, or operators, update [CHANGELOG.md](CHANGELOG.md) in the same PR and describe the effect on the reader. Use the existing date or add one newest-first. Include only categories that have entries, in this order: Added, Fixed, Changed, Removed.
 
 ## 📌 Repository constraints
 

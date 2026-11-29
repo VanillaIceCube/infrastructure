@@ -33,6 +33,7 @@ flowchart LR
     lints & tests --> build_review
     codeql & dependency_vulnerability & secrets --> security_review
     lints & tests & codeql & dependency_vulnerability & secrets & code_review & build_review & security_review --> result
+    result --> pr_status["PR status<br/>Checks and review results"]
 ```
 
 <a id="pr-ci-completion-and-pushes"></a>
