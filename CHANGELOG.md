@@ -4,12 +4,21 @@ All notable changes to this project are documented in this file.
 
 ## 2026-11-28
 
+### Added
+
+- Map repository file placement and document contributor agreements for readable code, ownership and parity across JudeVerse. [Architecture](docs/ARCHITECTURE.md) · [Contributor guide](AGENTS.md)
+- Document issue fields, relationships and status changes around a plain description. [Ticket structure](docs/TICKETS.md)
+- Diagram GitHub pipelines by trigger and document automation upkeep. [Workflows](docs/WORKFLOWS.md) · [Maintenance](docs/MAINTENANCE.md)
+- Document local setup and optional production checks with the DigitalOcean Docker Agent. [Setup](docs/SETUP.md) · [Verification](AGENTS.md#-verification)
+
 ### Fixed
 
 - Pin the shared gateway to Nginx 1.31.10 Alpine slim to fix the HTTP/2 and TLS 1.3 vulnerabilities tracked in [#155](https://github.com/VanillaIceCube/infrastructure/issues/155).
 
 ### Changed
 
+- Organize the gateway guide around host preparation and operations, and replace CI migration history with current rollout and rollback instructions.
+- Validate the pinned Infrastructure release guide in each application's consolidated deployment README. Older app branches can still use their separate production guide.
 - Apply the accepted internal `@main` exception to CodeQL Actions reports before upload.
 
 ## 2026-11-27
