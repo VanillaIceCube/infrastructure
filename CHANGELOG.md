@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Use the repository’s `AGENT_HUB_PUBLISH_REVIEWS` setting to control native PR review publication.
 - Organize the gateway guide around host preparation and operations, and replace CI migration history with current rollout and rollback instructions.
 - Validate the pinned Infrastructure release guide in each application's consolidated deployment README. Older app branches can still use their separate production guide.
 - Apply the accepted internal `@main` exception to CodeQL Actions reports before upload.
