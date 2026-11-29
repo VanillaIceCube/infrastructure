@@ -6,8 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Collect setup, architecture and ticket guidance in `docs/` and document GitHub pipelines by trigger.
 - Add an architecture guide and document JudeVerse ownership, human-first engineering, cross-repository parity, ticket tracking, and verification.
-- Document how to keep tickets current through decisions and implementation pivots, and what evidence closes them after production deployment.
+- Use a plain description for the [ticket body](docs/TICKETS.md).
 - Document optional production verification with the DigitalOcean Docker Agent.
 
 ### Changed
