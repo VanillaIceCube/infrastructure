@@ -1,6 +1,6 @@
-# Working in Infrastructure
+# 🏗️ Working in Infrastructure
 
-## Scope and ownership
+## 🧭 Scope and ownership
 
 Notoli and MacroMapper are sister apps in JudeVerse. Both are implementations of FullStackTemplate. Notoli owns boards, lists, and collaboration. MacroMapper owns food, meal estimates, and the nutrition diary. Each app owns its product data, credentials, authorization, and app-specific MCP tools.
 
@@ -10,7 +10,7 @@ Notoli and MacroMapper are sister apps in JudeVerse. Both are implementations of
 
 In this repository, change the shared gateway, release engine, or CI checks. Verify changes to a shared contract against each affected app’s configuration.
 
-## Working agreements
+## 🤝 Working agreements
 
 ### Human-first engineering
 
@@ -39,24 +39,24 @@ Write code that a human maintainer can read, debug, and own. A reviewer should b
 - Follow the boundaries in [ARCHITECTURE.md](docs/ARCHITECTURE.md). When a requested change moves ownership, changes which components depend on each other, or alters a documented flow, identify affected consumers and update the architecture and implementation in the same PR. Surface consequential design decisions for owner review.
 - Keep the owning guide current. For changes affecting users, contributors, or operators, update [CHANGELOG.md](CHANGELOG.md) in the same PR and describe the effect on the reader. Use the existing date or add one newest-first, with nonempty Added, Fixed, Changed, and Removed groups in that order.
 
-## Repository constraints
+## 📌 Repository constraints
 
 - The owner's promotion of reviewed `main` to `env-prod` authorizes the automatic gateway deployment. Manual retries must also be owner-triggered. Initial host setup requires separate operator authorization. Follow the [gateway operations guide](gateway/README.md) and use disposable infrastructure for tests.
 - Keep independent app networks, exact proxy trust, private backups, readiness checks, and pinned consumer source intact. Scope cleanup to the operator-authorized resources.
 - Keep the retired shared issuer and YNAB integration out of gateway routing. Follow the [owner decision](https://github.com/VanillaIceCube/infrastructure/issues/96).
 - Preserve required CI and Dependabot gates. Only eligible verified Dependabot updates may request protected auto-merge. Other merges require the owner’s decision.
 
-## Where to work
+## 📁 Where to work
 
 - Changing ingress, host preparation, routes, or trust? Read the [gateway guide](gateway/README.md).
 - Changing the launcher, bundle, backups, or consumer source pin? Read the [application release standard](deploy/README.md).
 - Changing shared checks, alert coverage, or settings? Read the [workflow guide](docs/MAINTENANCE.md#shared-ci-for-applications) and [GitHub setup](docs/SETUP.md).
 
-## Ticket workflow
+## 🎟️ Ticket workflow
 
 Use the existing ticket when it covers the task. Keep its description, fields, and links current as decisions are made or the implementation changes. Follow the [ticket guide](docs/TICKETS.md) for status changes and closure.
 
-## Verification
+## 🧪 Verification
 
 - After an authorized production deployment, the DigitalOcean Docker Agent can help verify what is running. Compare the observed gateway image digest with the release record and check the readiness evidence relevant to the ticket. Record what was observed alongside the deployed revision and the acceptance checks.
 - For routing changes, validate `docker compose -f compose.yml config --quiet` and run the gateway integration test in a disposable environment. [Gateway checks](gateway/README.md)
