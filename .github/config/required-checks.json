@@ -33,8 +33,6 @@
     "Tests / Automation Tests (Node)",
     "Tests / Development image builds",
     "Tests / Test Results",
-    "Malware / Malware",
-    "branch-rules / Verify branch rules",
-    "Auto Merge"
+    "Malware / Malware"
   ]
 }

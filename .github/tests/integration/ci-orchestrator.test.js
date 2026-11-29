@@ -7,7 +7,6 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const YAML = require("yaml");
-const { failures } = require("../../scripts/validate-ci-results");
 const { planRequiredChecks, requiredContexts } = require("../../scripts/plan-required-checks");
 const { reviews } = require("../../config/required-checks.json");
 
@@ -17,7 +16,7 @@ const app = fs.existsSync("deploy/production/app.json");
 const owner = "VanillaIceCube/";
 const shared = (repo, file) => owner + repo + "/.github/workflows/" + file + ".yml@main";
 
-test("required check profiles keep application parity and only plan status context additions and bindings", () => {
+test("required check profiles keep application parity and retire only the old app Auto Merge context", () => {
   const expected = requiredContexts("fullstack-template");
   for (const repo of ["notoli", "macromapper"]) assert.deepEqual(requiredContexts(repo), expected);
   for (const repository of ["infrastructure", "agent-hub", "fullstack-template", "notoli", "macromapper"]) {
@@ -26,6 +25,7 @@ test("required check profiles keep application parity and only plan status conte
     for (const name of ["Required CI", "Dependabot Policy", "Secret scan / Gitleaks", "CodeQL / CodeQL Results", ...reviews]) {
       assert.ok(contexts.includes(name), repository + ": " + name);
     }
+    assert.ok(!contexts.includes("Auto Merge"));
     assert.ok(!contexts.includes("CodeQL"));
   }
   const ruleset = {
@@ -33,59 +33,56 @@ test("required check profiles keep application parity and only plan status conte
     bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request" }],
     rules: [
       { type: "pull_request" },
-      { type: "required_status_checks", parameters: { required_status_checks: [{ context: "Auto Merge" }] } },
+      { type: "required_status_checks", parameters: { required_status_checks: [
+        { context: "Auto Merge", integration_id: 15368 }, { context: "Dependabot Policy" },
+      ] } },
     ],
   };
   const original = structuredClone(ruleset);
   const plan = planRequiredChecks("notoli", ruleset);
   assert.deepEqual(ruleset, original);
-  assert.deepEqual(plan.add, expected.filter(name => name !== "Auto Merge"));
-  assert.deepEqual(plan.bindToGitHubActions, ["Auto Merge"]);
+  assert.deepEqual(plan.add, expected.filter(name => name !== "Dependabot Policy"));
+  assert.deepEqual(plan.retire, ["Auto Merge"]);
+  assert.deepEqual(plan.bindToGitHubActions, ["Dependabot Policy"]);
   assert.deepEqual(plan.requiredStatusChecks, expected.map(context => ({ context, integration_id: 15368 })));
+  assert.throws(() => planRequiredChecks("agent-hub", ruleset), /Review the existing requirement.*Auto Merge/);
   ruleset.rules[1].parameters.required_status_checks.push({ context: "External check", integration_id: 1 });
   assert.throws(() => planRequiredChecks("notoli", ruleset), /Review the existing requirement/);
 });
 
-test("the application CI summary rejects missing or unexpectedly skipped independent gates and reviews", () => {
-  const names = ["lints", "tests", "codeql", "dependency-vulnerability", "dependency-malware", "secrets",
-    "auto-merge", "code-review", "build-review", "security-review"];
-  if (app) {
-    const job = ci.jobs.result;
-    assert.equal(job.name, "Required CI");
-    assert.equal(job.if, "always()");
-    assert.deepEqual([...job.needs].sort(), [...names].sort());
-    const [checkout, validate] = job.steps;
-    assert.equal(checkout.with.repository, owner + "infrastructure");
-    assert.equal(checkout.with.ref, "main");
-    assert.equal(checkout.with["persist-credentials"], false);
-    assert.equal(validate.env.CI_CHECK_PROFILE, "application");
-    assert.equal(validate.env.RESULTS, "${{ toJSON(needs) }}");
-    assert.equal(validate.run, "node " + checkout.with.path + "/.github/scripts/validate-ci-results.js");
+test("Required CI fails closed on unacceptable gate or reviewer results", () => {
+  const names = ["lints", "tests", "codeql", "dependency-vulnerability", "secrets",
+    "code-review", "build-review", "security-review", ...(app ? ["dependency-malware"] : [])];
+  assert.equal(ci.jobs.result.name, "Required CI");
+  assert.equal(ci.jobs.result.if, "always()");
+  assert.deepEqual(ci.jobs.result.permissions, {});
+  assert.deepEqual([...ci.jobs.result.needs].sort(), names.sort());
+  assert.equal(ci.jobs["branch-rules"], undefined);
+  assert.equal(ci.jobs["auto-merge"], undefined);
+  const [step] = ci.jobs.result.steps;
+  assert.equal(step.env.RESULTS, "${{ toJSON(needs) }}");
+  assert.equal(step.env.REVIEW_RESULT,
+    "${{ github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}");
+  const shell = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+  function run(results, review = "success") {
+    return spawnSync(shell, ["-e", "-c", step.run], {
+      env: { ...process.env, RESULTS: JSON.stringify(results), REVIEW_RESULT: review }, encoding: "utf8",
+    });
   }
   const results = Object.fromEntries(names.map(name => [name, { result: "success" }]));
-  assert.deepEqual(failures(results, true, "application"), []);
+  const pass = run(results);
+  assert.equal(pass.status, 0, pass.stderr);
   results["security-review"].result = "skipped";
-  assert.deepEqual(failures(results, true, "application"), ["security-review: skipped (expected success)"]);
+  assert.match(run(results).stderr, /security-review: skipped \(expected success\)/);
   for (const name of ["code-review", "build-review"]) results[name].result = "skipped";
-  assert.deepEqual(failures(results, false, "application"), []);
-  delete results["dependency-malware"];
-  results["auto-merge"].result = "cancelled";
-  assert.deepEqual(failures(results, false, "application"), [
-    "auto-merge: cancelled (expected success)", "dependency-malware: missing (expected success)",
-  ]);
-});
-
-test("AgentHub requires all reviewer results for same-repository PRs and accepts fork skips", () => {
-  const reviewers = ["code-review", "build-review", "security-review"];
-  const results = Object.fromEntries(["lint", "codeql", "secrets", "dependencies", ...reviewers]
-    .map(name => [name, { result: "success" }]));
-  assert.deepEqual(failures(results, true, "agent-hub"), []);
-  results["build-review"].result = "failure";
-  assert.deepEqual(failures(results, true, "agent-hub"), ["build-review: failure (expected success)"]);
-  for (const name of reviewers) results[name].result = "skipped";
-  assert.deepEqual(failures(results, false, "agent-hub"), []);
-  assert.equal(failures(results, true, "agent-hub").length, reviewers.length);
-  assert.throws(() => failures(results, true, "unknown"), /Unknown CI check profile/);
+  assert.equal(run(results, "skipped").status, 0);
+  results.secrets = {};
+  results.codeql.result = "cancelled";
+  const failed = run(results, "skipped");
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /secrets: missing \(expected success\)/);
+  assert.match(failed.stderr, /codeql: cancelled \(expected success\)/);
+  assert.match(run({}).stderr, /PR job results are missing/);
 });
 
 test("the CodeQL result checks selected analyzers and rejects invalid scope", () => {
@@ -186,32 +183,6 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     })) assert.equal(ci.jobs[id].uses, shared("infrastructure", gate));
     assert.equal(ci.jobs["security-review"].with.dependency_malware_report,
       "${{ needs.dependency-malware.outputs.malware_report }}");
-  }
-});
-
-test("branch rule verification uses the provider revision and reports failures to the required check", () => {
-  const gate = path.resolve(__dirname, "../../workflows/gate-branch-rules.yml");
-  const [checkout, probe] = YAML.parse(fs.readFileSync(gate, "utf8")).jobs.verify.steps;
-  assert.equal(checkout.with.repository, "${{ job.workflow_repository }}");
-  assert.equal(checkout.with.ref, "${{ job.workflow_sha }}");
-  assert.equal(checkout.with["persist-credentials"], false);
-  assert.equal(probe.if, "github.event.pull_request.head.repo.full_name == github.repository");
-  assert.equal(probe.uses, "./.github/actions/verify-branch-rules");
-  if (!app) return;
-
-  const gateCaller = ci.jobs["branch-rules"];
-  const required = ci.jobs["auto-merge"];
-  assert.equal(gateCaller.uses, shared("infrastructure", "gate-branch-rules"));
-  assert.equal(gateCaller.if, "always()");
-  assert.equal(required.name, "Auto Merge");
-  assert.equal(required.needs, "branch-rules");
-  assert.equal(required.if, "always()");
-  const [report] = required.steps;
-  assert.equal(report.env.RESULT, "${{ needs.branch-rules.result }}");
-  const shell = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
-  for (const result of ["success", "failure", "cancelled", "skipped", ""]) {
-    const run = spawnSync(shell, ["-c", report.run], { env: { ...process.env, RESULT: result } });
-    assert.equal(run.status, result === "success" ? 0 : 1);
   }
 });
 

@@ -109,16 +109,19 @@ jobs:
     needs: [lints, tests, codeql, dependency-vulnerability, secrets, code-review, build-review, security-review]
     if: always()
     runs-on: ubuntu-latest
+    permissions: {}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
       - name: Require independent gates and applicable reviews
         env:
           RESULTS: ${{ toJSON(needs) }}
-        shell: bash
-        run: node .github/scripts/validate-ci-results.js
-
-      - name: Verify branch rules are readable with the workflow token
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        uses: ./.github/actions/verify-branch-rules
+          REVIEW_RESULT: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}
+        run: |
+          jq -e --arg review "$REVIEW_RESULT" '
+            if type != "object" or length == 0 then error("PR job results are missing") else
+              to_entries | map(
+                (if (.key | endswith("-review")) then $review else "success" end) as $expected
+                | select(.value.result != $expected)
+                | "\(.key): \(.value.result // "missing") (expected \($expected))"
+              ) | if length == 0 then true else error(join(", ")) end
+            end
+          ' <<< "$RESULTS"

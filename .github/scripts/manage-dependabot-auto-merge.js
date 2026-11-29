@@ -25,7 +25,7 @@ const developmentImages = "Tests / Development image builds";
 const appChecks = [
   "Lints / Detect Changes", "Lints / Lint Results", "Tests / Detect Changes",
   "Tests / Test Results", developmentImages, "CodeQL / Detect CodeQL Scope",
-  "Vulnerability / Vulnerability", "Malware / Malware", "Secret scan / Gitleaks", "Auto Merge",
+  "Vulnerability / Vulnerability", "Malware / Malware", "Secret scan / Gitleaks",
 ];
 const appScopedChecks = new Set([
   ...scopedChecks, "Lints / Lint Frontend (ESLint + Prettier)", "Lints / Lint Backend (Ruff)",
@@ -33,8 +33,8 @@ const appScopedChecks = new Set([
 ]);
 
 function repositoryChecks(repo, headSha) {
-  if (repo === "infrastructure") return { independentChecks, scopedChecks, requireAggregate: true };
-  if (repo !== "agent-hub") return { independentChecks: appChecks, scopedChecks: appScopedChecks, requireAggregate: false };
+  if (repo === "infrastructure") return { independentChecks, scopedChecks };
+  if (repo !== "agent-hub") return { independentChecks: appChecks, scopedChecks: appScopedChecks, requireIndividualReviews: true };
 
   // AgentHub scans every language present at the PR head.
   if (!/^[a-f0-9]{40}$/.test(headSha)) throw new Error("Expected a full PR head SHA");
@@ -47,7 +47,7 @@ function repositoryChecks(repo, headSha) {
     if (languages[language]) checks.push(name);
     else outOfScope.add(name);
   }
-  return { independentChecks: checks, scopedChecks: new Set(), outOfScope, requireAggregate: true };
+  return { independentChecks: checks, scopedChecks: new Set(), outOfScope };
 }
 
 function trusted(pr, repository) {
@@ -97,10 +97,10 @@ function verifyChecks(rules, checks, files, policyCheckId, policy) {
   if (!required.some((check) => check.context === policyContext && check.integration_id === 15368)) {
     throw new Error("Dependabot Policy must be required from GitHub Actions before activation");
   }
-  if (policy.requireAggregate && !required.some((check) => check.context === "Required CI" && check.integration_id === 15368)) {
+  if (!required.some((check) => check.context === "Required CI" && check.integration_id === 15368)) {
     throw new Error("Required CI must be required from GitHub Actions before activation");
   }
-  if (!policy.requireAggregate) {
+  if (policy.requireIndividualReviews) {
     for (const name of Object.values(reviewers)) {
       if (!required.some(check => check.context === name)) throw new Error(`Reviewer is not required by branch rules: ${name}`);
     }

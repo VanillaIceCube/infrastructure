@@ -19,12 +19,11 @@ The applications and Infrastructure call the same lint and test gates. The requi
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
 | Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Runs frontend and backend lint for changed paths. Returns each status and a bounded log. Auto-fix requires an eligible same-repository branch at the event head. |
-| Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Runs the caller’s frontend build, tests, Django profiles, repository automation and development image checks. Returns the statuses and logs used by the build reviewer. |
+| Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Runs the caller’s test suites and returns evidence for the build reviewer. |
 | CodeQL | [alert-codeql.yml](../.github/workflows/alert-codeql.yml) | Selects Python, JavaScript/TypeScript and Actions analysis. Returns the scope decision and language flags. |
 | Vulnerability | [gate-vulnerability.yml](../.github/workflows/gate-vulnerability.yml) | Runs Dependency Review and returns a bounded report. A failed scanner still fails the gate. |
 | Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Reads npm and Python lockfiles as Git objects at the caller’s base and head. The scanner and its locked parser come from Infrastructure. |
 | Secret scan | [gate-secrets.yml](../.github/workflows/gate-secrets.yml) | Runs Gitleaks against the caller’s history. |
-| Branch rules | [gate-branch-rules.yml](../.github/workflows/gate-branch-rules.yml) | Checks branch rule access and GitHub’s expected-head auto-merge API on same-repository PRs. The app reports the result as its required `Auto Merge` check. |
 | Dependabot follow-up | [ci-auto-merge.yml](../.github/workflows/ci-auto-merge.yml) | Validates a successful CI run, its PR head, independent checks, reviews and branch policy before requesting native auto-merge. The caller owns the `workflow_run` trigger and permissions. |
 
 Inside a shared job, `job.workflow_sha` selects the revision containing its scripts and actions. Jobs that need both checkouts put the calling repository in `subject/`. CodeQL analysis and Gitleaks run on the caller. The application keeps its test suites, trigger policy and secrets. [GitHub workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#example-usage-of-job-context-workflow-identity)
@@ -49,16 +48,18 @@ Use the architecture guide for action and script filenames, test placement, and 
 
 Use the [required check profiles](../.github/config/required-checks.json) to configure GitHub Actions contexts on `main`. All five repositories use the common and reviewer profiles. FullStackTemplate, Notoli, and MacroMapper also use the application profile. Infrastructure and AgentHub each add their own checks. AgentHub selects CodeQL scope from the repository tree. Preserve the existing PR-only bypass in each ruleset.
 
-`Required CI` requires all applicable results. Application lint and test summaries and `CodeQL Results` validate scoped child jobs. Fork PRs run independent gates without reviewer credentials. Same-repository reviews require a usable current-head verdict where the repo runs reviewers. Scheduled alerts, deployments, and the conditional standalone Code Scanning `CodeQL` status stay outside the required profiles.
+`Required CI` runs in each repository’s PR orchestrator and fails on missing, failed, cancelled, or unexpectedly skipped results. Application lint and test summaries and `CodeQL Results` validate scoped child jobs. Fork PRs run independent gates without reviewer credentials. Scheduled alerts, deployments, and the conditional standalone Code Scanning `CodeQL` status stay outside the required profiles.
 
-Roll out the provider workflows before activating new check names. Verify the contexts on fresh human and Dependabot PRs, including docs-only, frontend, and backend changes. From the Infrastructure checkout, preview the check names and GitHub Actions bindings for each main ruleset.
+From the Infrastructure checkout, preview additions, retirements, and GitHub Actions bindings for each main ruleset.
 
 ```sh
 gh api "repos/VanillaIceCube/<repository>/rulesets/<main-ruleset-id>" \
   | node .github/scripts/plan-required-checks.js <repository>
 ```
 
-Apply the proposed contexts while preserving the other ruleset settings. Read back the rules and rerun the preview to confirm parity. Verify that a failed check blocks an ordinary merge and that an intentional bypass appears in the ruleset audit.
+For each app, verify a fresh PR emits a passing `Required CI`, then replace the legacy `Auto Merge` requirement with `Required CI` from GitHub Actions in one ruleset update. Preserve the other settings. Merge all three app orchestrators and confirm their default branches no longer call the branch-rules workflow before merging its removal in Infrastructure.
+
+Verify the remaining new contexts on fresh human and Dependabot PRs, including docs-only, frontend, and backend changes, before making those contexts required. Read back the rulesets and rerun the preview to confirm parity. Verify that a failed check blocks an ordinary merge and that an intentional bypass appears in the ruleset audit.
 
 ### Protected Dependabot auto-merge
 
@@ -66,7 +67,7 @@ Give each CodeQL analyzer a literal job name. GitHub can report the unevaluated 
 
 The policy uses the changed paths returned by GitHub. An empty list selects no file-specific checks. Fetch errors propagate, and the policy still requires the independent gates and current-head reviewer approvals.
 
-The follow-up resolves the successful CI run to its open PR into `main`. It reads the reviewed policy, the proposed commit as data, the required status checks and the three reviewers’ current-head approvals. Signed patch/minor metadata can qualify for native auto-merge with `expectedHeadOid`. Major updates and SHA-only Action changes without a verified update type need owner review. An open alert on an updated package blocks automatic eligibility if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion has separate owner authorization. [Repository configuration](SETUP.md)
+The follow-up resolves the successful CI run to its open PR into `main`. It reads the reviewed policy, the proposed commit as data, the required status checks and the three reviewers’ current-head approvals. Every repo must require `Required CI` from GitHub Actions. App Dependabot auto-merge may pause between the app workflow changes and the Infrastructure policy update. Signed patch/minor metadata can qualify for native auto-merge with `expectedHeadOid`. Major updates and SHA-only Action changes without a verified update type need owner review. An open alert on an updated package blocks automatic eligibility if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion has separate owner authorization. [Repository configuration](SETUP.md)
 
 ### Security-alert configuration contract
 
@@ -104,7 +105,6 @@ CodeQL queries the configured languages. Dependency Review and malware advisorie
 | [review-dependencies](../.github/actions/review-dependencies/action.yml) | Runs GitHub Dependency Review at the shared severity threshold and reports the evidence for RoboCop. |
 | [setup-uv](../.github/actions/setup-uv/action.yml) | Installs the reviewed uv wheel and exposes the locked Python environment to subsequent steps. |
 | [setup-lint-bot](../.github/actions/setup-lint-bot/action.yml) | Configures the Lint Eastwood identity for an eligible application lint fix. |
-| [verify-branch-rules](../.github/actions/verify-branch-rules/action.yml) | Checks the branch rules and native auto-merge API using the read-only workflow token. |
 
 <a id="authoring-an-action"></a>
 
