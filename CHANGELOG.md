@@ -11,6 +11,10 @@ All notable changes to this project are documented in this file.
 - Diagram GitHub pipelines by trigger and document automation upkeep. [Workflows](docs/WORKFLOWS.md) · [Maintenance](docs/MAINTENANCE.md)
 - Document local setup and optional production checks with the DigitalOcean Docker Agent. [Setup](docs/SETUP.md) · [Verification](AGENTS.md#-verification)
 
+### Fixed
+
+- Pin the shared gateway to Nginx 1.31.10 Alpine slim to fix the HTTP/2 and TLS 1.3 vulnerabilities tracked in [#155](https://github.com/VanillaIceCube/infrastructure/issues/155).
+
 ### Changed
 
 - Organize the gateway guide around host preparation and operations, and replace CI migration history with current rollout and rollback instructions.
