@@ -23,6 +23,7 @@ and MacroMapper. Each application owns its own backend, data, and releases.
 ## 📚 Documentation
 
 - **[Architecture](docs/ARCHITECTURE.md):** See how the components fit together.
+- **[Agent guide](AGENTS.md):** Follow the working agreements.
 - **[Gateway](gateway/README.md):** Configure routes.
 - **[Releases](deploy/README.md):** Deploy an application.
 - **[Tickets](docs/TICKETS.md):** Write and update tickets.
