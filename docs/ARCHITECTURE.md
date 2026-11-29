@@ -1,8 +1,12 @@
-# Infrastructure architecture
+# 🏗️ Infrastructure architecture
+
+<a id="infrastructure-architecture"></a>
 
 Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine used by FullStackTemplate, Notoli and MacroMapper, and the CI gates those repositories call. Each application owns its services, data, credentials, production Compose file and readiness policy. AgentHub owns the AI reviewers and the workflows that turn security alerts into issues.
 
-## Repository root
+<a id="repository-root"></a>
+
+## 📁 Repository root
 
 | Location | What belongs here |
 | --- | --- |
@@ -11,7 +15,9 @@ Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine used 
 | Root Markdown and Git settings | `README.md` introduces the project, `AGENTS.md` describes contributor and operator responsibilities, and `CHANGELOG.md` records changes for readers. `LICENSE.md` holds the license. Put checkout conventions in `.gitattributes` and exclusion patterns for local environments, generated output and private files in `.gitignore`. |
 | [docs/](./) | Keep repository-wide guides here. This guide covers file placement. [SETUP.md](SETUP.md) covers configuration and [TICKETS.md](TICKETS.md) covers issue tracking. Put pipeline diagrams in [WORKFLOWS.md](WORKFLOWS.md) and automation upkeep in [MAINTENANCE.md](MAINTENANCE.md). |
 
-## Gateway configuration and host tools
+<a id="gateway-configuration-and-host-tools"></a>
+
+## 🌐 Gateway configuration and host tools
 
 A request comes through Cloudflare to the gateway. Nginx selects a virtual host by hostname and sends the request to the app’s frontend or backend on its configured network. The gateway sets forwarded headers. Each backend trusts its designated proxy address and owns authentication, authorization and data access. [Gateway operations and network assignments](../gateway/README.md)
 
@@ -25,7 +31,9 @@ A request comes through Cloudflare to the gateway. Nginx selects a virtual host 
 
 For a new routed app, update its vhost, the Compose attachment, the network checks in the host scripts and the app’s trusted-proxy configuration together. Exercise the route and forwarded headers in the [gateway integration suite](../.github/tests/integration/gateway.test.js) using disposable Docker networks. Gateway promotion and individual app releases have separate workflows and authorization.
 
-## Shared application release
+<a id="shared-application-release"></a>
+
+## 🚀 Shared application release
 
 | Location | Where to make a change |
 | --- | --- |
@@ -37,7 +45,9 @@ For a new routed app, update its vhost, the Compose attachment, the network chec
 
 Consumers pin the canonical Infrastructure commit in `deploy/production/app.json` under `shared_source.commit`. The builder syncs shared Python files and tests and renders the app’s `.github/workflows/ci-deploy.yml`. Check a common change against the fixture and each affected consumer’s own policy. A release uses image digests and a private backup before migration. Failed post-start readiness takes that app’s services offline while the gateway and other apps continue serving. [Consumer update and verification steps](../deploy/README.md)
 
-## GitHub automation
+<a id="github-automation"></a>
+
+## ⚙️ GitHub automation
 
 Write standalone programs, action implementations and tests under `.github/` in JavaScript (`.js`). YAML declares workflows, permissions, step order and short runner commands. Markdown documents contracts, JSON stores package metadata and fixtures, and `dependabot.yml` configures updates. The gateway and application release programs invoked by CI live in their Python directories above. [GitHub setup](SETUP.md)
 
@@ -54,7 +64,9 @@ Write standalone programs, action implementations and tests under `.github/` in 
 
 In each action directory, declare inputs, outputs and composite steps in `action.yml`. Have a step invoke the adjacent `<directory-name>.js` entry point and place action-specific helpers beside it. Reference the action from a workflow or another reachable action. A reusable job loads its implementation at the selected workflow revision and places the caller in `subject/` when it needs both checkouts. The caller owns its triggers, credentials and merge policy. [Workflow authoring conventions](MAINTENANCE.md#shared-ci-for-applications)
 
-## Running the matching suite
+<a id="running-the-matching-suite"></a>
+
+## 🧪 Running the matching suite
 
 | Change | Check from the repository root |
 | --- | --- |

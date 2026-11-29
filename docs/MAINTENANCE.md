@@ -1,6 +1,10 @@
-# Infrastructure maintenance
+# 🛠️ Infrastructure maintenance
 
-## Scope and ownership
+<a id="infrastructure-maintenance"></a>
+
+<a id="scope-and-ownership"></a>
+
+## 🧭 Scope and ownership
 
 Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns AI reviews and alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
 
@@ -13,7 +17,9 @@ adoptions are merged and verified or explicitly deferred with owner/tracking/acc
 
 Flag shared changes in the owning repository and identify affected callers before expanding the rollout. [Setup and permissions](SETUP.md) · [File placement](ARCHITECTURE.md)
 
-## Shared CI for applications
+<a id="shared-ci-for-applications"></a>
+
+## 🔗 Shared CI for applications
 
 The applications and Infrastructure call the same lint and test gates. The required `application` input selects the jobs. The three app callers pass `true`, and Infrastructure passes `false`. Forks inherit their repository’s setting. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job. The existing application rules require those names individually. Infrastructure and AgentHub use their own `Required CI` and `Dependabot Policy` checks.
 
@@ -44,11 +50,12 @@ Merge a new reusable workflow in the provider before switching callers to it. Ke
 
 Use the successful runs before the migration as examples of the expected jobs. [Infrastructure](https://github.com/VanillaIceCube/infrastructure/actions/runs/46078973999) · [FullStackTemplate](https://github.com/VanillaIceCube/fullstack-template/actions/runs/46078966798) · [Notoli](https://github.com/VanillaIceCube/notoli/actions/runs/46078980131) · [MacroMapper](https://github.com/VanillaIceCube/macromapper/actions/runs/46078986088) · [AgentHub](https://github.com/VanillaIceCube/agent-hub/actions/runs/46078423045)
 
-## Reading and changing the automation
+<a id="reading-and-changing-the-automation"></a>
 
-- **Workflow YAML** declares triggers, permissions, jobs, conditions and short step commands. Keep standalone JavaScript programs in [scripts](../.github/scripts) with lower-case, hyphenated names starting with a verb. Use `setup` for actions that configure the runner, `get` to fetch data, `write` for files and workflow outputs, and `evaluate` for interpreting results. Keep visible credential boundaries in the calling step.
-- **Reusable steps** live in [actions](#shared-github-actions). Each action has one directory, an `action.yml` interface and any implementation files beside it.
-- **Tests** for isolated logic live in [unit](../.github/tests/unit). Tests that exercise workflows, actions, files or commands together live in [integration](../.github/tests/integration). Name each suite after the script, action or workflow it exercises. Keep sample inputs and expected outputs in [fixtures](../.github/tests/fixtures).
+## ⚙️ Reading and changing the automation
+
+Use the architecture guide for action and script filenames, test placement, and fixtures. Keep the caller's credential boundary visible in the workflow. [GitHub automation layout](ARCHITECTURE.md#github-automation)
+
 - **Enforcement** runs in the PR test gate when GitHub automation changes. [validate-workflows.js](../.github/scripts/validate-workflows.js) checks layout, local action reachability, workflow script references, pins and explicit permissions. Proposed write permissions are compared with the same workflow and job in the trusted base commit. The gateway workflow delegates host operations to Infrastructure’s gateway transport.
 
 ### Main branch required checks
@@ -65,13 +72,9 @@ The follow-up resolves the successful CI run to its open PR into `main`. It read
 
 ### Security-alert configuration contract
 
-Each feed reads open alerts at midnight in `America/Los_Angeles` or on manual dispatch. The scan and ticket jobs in CodeQL Alert run independently. Any findings published after RoboCop reads the feed are available on the next ticket run. AgentHub’s shared triage workflow reads the caller’s `AI_REVIEW_*` settings and passes them to the alert action. It applies the defaults and checks the selected model and budget before contacting GitHub. RoboCop reads the selected feed with a read-only App token. Publication uses a separate token to write issues and native fields. The action validates credentials and the issue schema before reading alerts or updating issues.
+Infrastructure schedules the feeds and supplies the caller’s `AI_REVIEW_*` settings, read credentials and optional `ROBOCOP_PARENT_ISSUE`. CodeQL scanning and ticket reconciliation run independently. Findings published after a feed is read are available on its next run. [Scheduled runs](WORKFLOWS.md#scheduled-runs) · [Caller setup](SETUP.md)
 
-RoboCop matches tickets by the feed marker and source alert references in the issue body. It leaves issue labels alone. New tickets use the Bug type and native Priority and Size fields. GitHub handles native status transitions when tickets open or close.
-
-RoboCop links tickets covering the same source alert across feeds and links superseded tickets to their replacements before closing them. It also relates a ticket to any other issue GitHub reports as tracking its CodeQL alert. Source URLs are retained on every ticket. Creating the native alert-to-issue link requires the alert’s Tracking control. When `ROBOCOP_PARENT_ISSUE` is set, tickets without an existing parent become children of that repository issue.
-
-A grouped ticket records each source alert once. RoboCop preserves an existing Domain. For a missing Domain, the area with the most recognized alert paths wins. Ties use the highest severity, then dependency ecosystem or manifest hints. When CodeQL supplies a rule level, RoboCop ranks error alongside high, warning alongside medium, and note alongside low for domain selection. With equally strong or missing evidence, application repositories prefer Backend, Frontend, then Cloud. Infrastructure prefers Cloud, Backend, then Frontend. High alerts raise a group to P1 and critical alerts to P0. Unknown severity also warrants P1. Existing higher priorities and other planning fields are preserved. If synchronization fails partway, rerun the same feed. The action reads saved issue metadata and saves the lifecycle note before closing the issue. GitHub records the completion time. [Alert implementation](https://github.com/VanillaIceCube/agent-hub/tree/main/.github/actions/track-security-alerts) · [Native issue setup and credentials](SETUP.md)
+AgentHub owns issue matching, native field selection and recovery after a partial update. [Alert tickets and recovery](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#alert-tickets-and-recovery)
 
 ## 🧪 Checks and diagnostics
 
@@ -90,11 +93,13 @@ The automation runner discovers suites in both directories, with two exceptions.
 
 Shared release changes render a disposable application from [the local fixture](../deploy/tests/fixtures) and run its release tests. Use a disposable Docker daemon for ingress and release checks. Gate jobs keep the command’s exit status when writing bounded diagnostics for Lint Eastwood.
 
-## 🧪 Coverage boundaries
+## 🎯 Coverage boundaries
 
 CodeQL queries the configured languages. Dependency Review and malware advisories cover known published findings. Infrastructure has a uv lockfile, an npm lockfile for GitHub automation, and an alert-malware tracker. Its PR pipeline has no frontend npm lockfile scanner. Gitleaks checks for potential credentials. Local tests use synthetic responses and disposable data. GitHub runner permissions, credential access and production health require separate live evidence.
 
-## Shared GitHub actions
+<a id="shared-github-actions"></a>
+
+## 🧩 Shared GitHub actions
 
 | Action | What it does |
 | --- | --- |
@@ -103,12 +108,11 @@ CodeQL queries the configured languages. Dependency Review and malware advisorie
 | [setup-lint-bot](../.github/actions/setup-lint-bot/action.yml) | Configures the Lint Eastwood identity for an eligible application lint fix. |
 | [verify-branch-rules](../.github/actions/verify-branch-rules/action.yml) | Checks the branch rules and native auto-merge API using the read-only workflow token. |
 
-## Authoring an action
+<a id="authoring-an-action"></a>
 
-1. Give the directory a lower-case, hyphenated name. Put its public interface in `action.yml`.
-2. Keep parameter mapping, step order and short commands in YAML. Name the primary JavaScript file after its directory, as in `setup-uv/setup-uv.js`. Give secondary modules names that describe their role. Invoke action programs through `GITHUB_ACTION_PATH` so a caller can choose its working directory.
-3. Declare credential inputs explicitly. Each step receives the token for its operation. A review workflow that inspects a proposed change keeps privileged API calls separate from code supplied by that change.
-4. Put isolated tests in [unit](../.github/tests/unit) and tests that exercise components together in [integration](../.github/tests/integration). Name the suite after its implementation, as in [verify-branch-rules.test.js](../.github/tests/unit/verify-branch-rules.test.js). Keep sample API responses and expected output in [fixtures](../.github/tests/fixtures). Run the [automation checks](#-checks-and-diagnostics) from the repository root.
+## ✍️ Authoring an action
+
+Declare the public inputs in `action.yml` and pass each credential only to the step that uses it. Invoke the implementation through `GITHUB_ACTION_PATH` so the caller can choose its working directory. Exercise the interface and its failure path in the matching suite. [Action and test layout](ARCHITECTURE.md#github-automation) · [Automation checks](#-checks-and-diagnostics)
 
 ## 🐍 Python toolchain bootstrap
 

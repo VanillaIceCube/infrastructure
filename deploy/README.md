@@ -1,8 +1,20 @@
-# Shared application launcher
+# 🐳 Shared application launcher
 
-[`release.py`](release.py) launches the backend and frontend for FullStackTemplate, Notoli, and MacroMapper. Each app owns its reviewed Compose file, environment and readiness rules. Infrastructure owns this launcher, the bundle builder, the common tests, and the generated deployment workflow.
+<a id="shared-application-launcher"></a>
 
-## Launch
+[`release.py`](release.py) launches the backend and frontend for Notoli and MacroMapper. FullStackTemplate supplies an example configuration for adopters. Each app owns its reviewed Compose file, environment and readiness rules. Infrastructure owns this launcher, the bundle builder, the common tests, and the generated deployment workflow.
+
+<a id="host-inputs"></a>
+
+## 🔧 Host inputs
+
+The deployment identity owns the app root and its `incoming/` directory (0700) and can access the existing nonempty `db.sqlite3`. The host operator provisions the external networks, gateway, and `/var/lib/jude-deploy-locks` with a stable `maintenance.lock` and `<app>.lock` (0600). The gateway holds the maintenance lock exclusively during its own launch.
+
+`app.json` declares each app’s service and container names, network membership, exact trusted peers, database bind, production environment values, and readiness responses. An offline companion application may be absent. An unexpected peer, subnet or published backend port fails the checks. Each app lists its SSH inputs, secrets and MCP settings under **Production releases** in its own `deploy/README.md`.
+
+<a id="launch"></a>
+
+## 🚀 Launch
 
 1. The app workflow verifies the pinned source, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt.
 2. The launcher acquires a shared host maintenance lock and the app’s exclusive deployment lock. It checks the bundle, existing database, trusted gateway and external route networks before pulling the exact image digests.
@@ -10,7 +22,9 @@
 4. The new backend image runs `manage.py check --deploy` and `migrate --noinput`. Compose then starts both services and the launcher checks their port bindings, networks, direct backend response and public routes.
 5. If startup or post-start host validation fails, or either health check still fails after retries, the launcher stops both services and fails the deployment. A public-route failure also takes this app offline. The shared gateway and other apps keep serving. The next launch requires a new attempt. The production services use `restart: unless-stopped` so a daemon restart respects that stop.
 
-## Pre-migration backup
+<a id="pre-migration-backup"></a>
+
+## 💾 Pre-migration backup
 
 Each deployment attempt keeps its own private `$DEPLOY_PATH/incoming/$RELEASE_ID/before-migration/` on the host. A retry leaves earlier copies available. On first launch the directory contains the existing database and an empty container inventory.
 
@@ -26,13 +40,9 @@ Keep these files private. Both the archives and the inventory can contain applic
 
 For a manual recovery rehearsal, copy the database into a private test directory and use `docker image load --input backend.tar` and `docker image load --input frontend.tar` for the available archives. Their local tags are `<app>-backup-backend:<attempt>` and `<app>-backup-frontend:<attempt>`. Use the saved runtime settings with isolated networks and the copied database. A production restore is a separate operator action. Preserve the failed database and journals and account for writes accepted since the snapshot before replacing live data. The app can receive traffic while readiness runs.
 
-## Host inputs
+<a id="update-the-source-and-its-consumers"></a>
 
-The deployment identity owns the app root and its `incoming/` directory (0700) and can access the existing nonempty `db.sqlite3`. The host operator provisions the external networks, gateway, and `/var/lib/jude-deploy-locks` with a stable `maintenance.lock` and `<app>.lock` (0600). The gateway holds the maintenance lock exclusively during its own launch.
-
-`app.json` declares each app’s service and container names, network membership, exact trusted peers, database bind, production environment values, and readiness responses. An offline companion application may be absent. An unexpected peer, subnet or published backend port fails the checks. Each app lists its SSH inputs, secrets and MCP settings under **Production releases** in its own `deploy/README.md`.
-
-## Update the source and its consumers
+## 🔄 Update the source and its consumers
 
 1. Change [the launcher](release.py), [bundle builder](build_bundle.py), [workflow template](workflow.yml), or [tests](tests/) here. Each app compares its shared release files and its rendered workflow directly with the pinned source.
 

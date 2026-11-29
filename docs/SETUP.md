@@ -1,4 +1,6 @@
-# Infrastructure setup
+# 🧰 Infrastructure setup
+
+<a id="infrastructure-setup"></a>
 
 ## 💻 Local development
 

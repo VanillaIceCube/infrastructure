@@ -1,12 +1,18 @@
-# Ticket structure
+# 🎟️ Ticket structure
 
-## Title and description
+<a id="ticket-structure"></a>
+
+<a id="title-and-description"></a>
+
+## 📝 Title and description
 
 Give the ticket a short title. Describe the work in plain paragraphs, with as much detail as the reader needs to understand the request. Headings are optional.
 
 Use a table when readers need to compare items, a diagram to show a flow or dependency, or a chart to show a trend in measured data. A screenshot can show the exact UI behavior a ticket refers to.
 
-## Fields and available values
+<a id="fields-and-available-values"></a>
+
+## 🗂️ Fields and available values
 
 | Field | Available values | How to choose |
 | --- | --- | --- |
@@ -20,7 +26,9 @@ Use a table when readers need to compare items, a diagram to show a flow or depe
 
 External automations apply labels. Leave existing labels in place and leave Milestone and Projects empty.
 
-## Relationships
+<a id="relationships"></a>
+
+## 🔗 Relationships
 
 | Relationship | What to link |
 | --- | --- |
@@ -30,11 +38,15 @@ External automations apply labels. Leave existing labels in place and leave Mile
 | Duplicate of | Identify the surviving issue, carry over any work still needed before closing the duplicate. |
 | Security alerts | Keep the source alert URLs and feed markers. For code scanning, use the alert’s tracking control when the issue needs a native link. |
 
-## Development
+<a id="development"></a>
+
+## 🛠️ Development
 
 Link the published working branch under **Development**. Reuse the branch when it covers the task and update the link if work moves. Reference the implementing PR from the issue and the issue from the PR. Use a plain URL and `Refs #123` while verification or other work is outstanding. Keep the PR to `main` as a reference. A closing keyword or a closing Development link can close the issue before production verification.
 
-## Status and completion
+<a id="status-and-completion"></a>
+
+## ✅ Status and completion
 
 1. Keep unprioritized work in **Backlog**. Use **Todo** when it is ready to start.
 2. Move the ticket to **In progress** when implementation begins. Draft PRs remain here.

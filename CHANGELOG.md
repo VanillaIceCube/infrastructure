@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Organize the gateway guide around ownership, host preparation and operations, and link automation upkeep to its file-placement guide.
 - Validate the pinned Infrastructure release guide in each application's consolidated deployment README. Older app branches can still use their separate production guide.
 - Apply the accepted internal `@main` exception to CodeQL Actions reports before upload.
 
