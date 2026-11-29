@@ -80,12 +80,16 @@ function checkLocalStaticRoutes() {
   }
 }
 
-function checkReleaseDocumentation() {
-  const { shared_source } = JSON.parse(fs.readFileSync("deploy/production/app.json", "utf8"));
-  const guide = fs.readFileSync("deploy/production/README.md", "utf8");
+function checkReleaseDocumentation(deployDirectory = "deploy") {
+  const production = path.join(deployDirectory, "production");
+  const { shared_source } = JSON.parse(fs.readFileSync(path.join(production, "app.json"), "utf8"));
+  // Older app branches keep the release instructions in a separate production guide.
+  const nestedGuide = path.join(production, "README.md");
+  const guidePath = fs.existsSync(nestedGuide) ? nestedGuide : path.join(deployDirectory, "README.md");
+  const guide = fs.readFileSync(guidePath, "utf8");
   const source = "https://github.com/" + shared_source.repository + "/blob/" + shared_source.commit;
   if (!guide.includes("(" + source + "/deploy/README.md)")) {
-    throw new Error("Link the production guide to the release guide at the commit pinned in app.json");
+    throw new Error(`Link ${guidePath} to the Infrastructure release guide at the commit pinned in app.json`);
   }
 }
 
@@ -160,3 +164,5 @@ function main() {
 }
 
 if (require.main === module) main();
+
+module.exports = { checkReleaseDocumentation };

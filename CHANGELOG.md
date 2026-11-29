@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Validate the pinned Infrastructure release guide in each application's consolidated deployment README. Older app branches can still use their separate production guide.
 - Apply the accepted internal `@main` exception to CodeQL Actions reports before upload.
 
 ## 2026-11-27
