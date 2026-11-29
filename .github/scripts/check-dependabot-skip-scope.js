@@ -9,6 +9,7 @@ const detectors = new Map([
   ["Tests / Frontend Tests (React)", ["gate-test.yml", "frontend"]],
   ["Tests / Backend Tests (Django)", ["gate-test.yml", "backend"]],
   ["Tests / Automation Tests (Node)", ["gate-test.yml", "automation"]],
+  ["Tests / Development image builds", ["gate-test.yml", "development"]],
   ["CodeQL / Analyze Python", ["alert-codeql.yml", "python"]],
   ["CodeQL / Analyze JavaScript/TypeScript", ["alert-codeql.yml", "javascript"]],
   ["CodeQL / Analyze GitHub Actions", ["alert-codeql.yml", "actions"]],
@@ -28,6 +29,7 @@ function scopeAllowsSkip(name, files) {
       if (typeof pattern !== "string" || pattern.startsWith("!")) throw new Error("Unsupported detector filter");
       const extension = /^\*\*\/\*\.([a-zA-Z0-9]+)$/.exec(pattern);
       if (extension) return files.some((file) => file.endsWith("." + extension[1]));
+      if (pattern === "frontend/package*.json") return files.some((file) => path.posix.matchesGlob(file, pattern));
       const recursive = pattern.endsWith("/**");
       const plain = recursive ? pattern.slice(0, -3) : pattern;
       if (/[*?[\]{}!]/.test(plain)) throw new Error("Unsupported detector glob; refuse to authorize a skip");
