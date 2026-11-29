@@ -1,6 +1,7 @@
 "use strict";
 
 const { treeLanguages } = require("./set-codeql-scope");
+const requiredChecks = require("../config/required-checks.json");
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const policyContext = "Dependabot Policy";
@@ -17,19 +18,18 @@ const codeqlChecks = {
 };
 const scopedChecks = new Set(Object.values(codeqlChecks));
 const independentChecks = [
-  "Required CI", "Lints / Infrastructure lint", "Tests / validate", "CodeQL / Detect CodeQL Scope",
-  ...scopedChecks, "Vulnerability / Vulnerability",
-  "Secret scan / Gitleaks", ...Object.values(reviewers),
-];
+  ...requiredChecks.common, ...requiredChecks.infrastructure, ...requiredChecks.reviews,
+].filter(name => name !== policyContext);
 
+const developmentImages = "Tests / Development image builds";
 const appChecks = [
   "Lints / Detect Changes", "Lints / Lint Results", "Tests / Detect Changes",
-  "Tests / Test Results", "CodeQL / Detect CodeQL Scope",
-  "Vulnerability / Vulnerability", "Malware / Malware", "Auto Merge",
+  "Tests / Test Results", developmentImages, "CodeQL / Detect CodeQL Scope",
+  "Vulnerability / Vulnerability", "Malware / Malware", "Secret scan / Gitleaks", "Auto Merge",
 ];
 const appScopedChecks = new Set([
   ...scopedChecks, "Lints / Lint Frontend (ESLint + Prettier)", "Lints / Lint Backend (Ruff)",
-  "Tests / Frontend Tests (React)", "Tests / Backend Tests (Django)", "Tests / Automation Tests (Node)",
+  "Tests / Frontend Tests (React)", "Tests / Backend Tests (Django)", "Tests / Automation Tests (Node)", developmentImages,
 ]);
 
 function repositoryChecks(repo, headSha) {
@@ -41,9 +41,13 @@ function repositoryChecks(repo, headSha) {
   const languages = treeLanguages(headSha);
   const checks = ["Required CI", "Workflow lint", "Vulnerability / Vulnerability", "Secret scan / Gitleaks",
     "CodeQL / Detect CodeQL Scope", codeqlChecks.actions, ...Object.values(reviewers)];
-  if (languages.python) checks.push(codeqlChecks.python);
-  if (languages.javascript) checks.push(codeqlChecks.javascript);
-  return { independentChecks: checks, scopedChecks: new Set(), requireAggregate: true };
+  const outOfScope = new Set();
+  for (const language of ["python", "javascript"]) {
+    const name = codeqlChecks[language];
+    if (languages[language]) checks.push(name);
+    else outOfScope.add(name);
+  }
+  return { independentChecks: checks, scopedChecks: new Set(), outOfScope, requireAggregate: true };
 }
 
 function trusted(pr, repository) {
@@ -121,8 +125,9 @@ function verifyChecks(rules, checks, files, policyCheckId, policy) {
       error.retryable = !check || check.id < policyCheckId || (check.id === policyCheckId && check.status === "queued");
       throw error;
     }
-    const expectedSkip = policy.scopedChecks.has(requirement.context) && check?.conclusion === "skipped" &&
-      scopeAllowsSkip(requirement.context, files);
+    const expectedSkip = check?.conclusion === "skipped" &&
+      (policy.outOfScope?.has(requirement.context) ||
+        (policy.scopedChecks.has(requirement.context) && scopeAllowsSkip(requirement.context, files)));
     if (check?.status !== "completed" || (check.conclusion !== "success" && !expectedSkip)) {
       const error = new Error(`Required check is not passing: ${requirement.context} (status=${check?.status ?? "missing"}, conclusion=${check?.conclusion ?? "none"})`);
       error.retryable = !check || ["queued", "in_progress", "waiting", "pending"].includes(check.status);

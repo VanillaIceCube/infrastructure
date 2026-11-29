@@ -2,15 +2,21 @@
 const fs = require("node:fs");
 
 const gates = ["lints", "tests", "codeql", "dependency-vulnerability", "secrets"];
+const gatesByProfile = {
+  infrastructure: gates,
+  application: [...gates, "dependency-malware", "auto-merge"],
+  "agent-hub": ["lint", "codeql", "secrets", "dependencies"],
+};
 const reviews = ["code-review", "build-review", "security-review"];
 
 function reviewsApplicable(event, repository) {
   return Boolean(repository && event.pull_request?.head?.repo?.full_name === repository);
 }
 
-function failures(results, applicable) {
+function failures(results, applicable, profile = "infrastructure") {
+  if (!Object.hasOwn(gatesByProfile, profile)) throw new Error("Unknown CI check profile: " + profile);
   const problems = [];
-  for (const name of [...gates, ...reviews].sort()) {
+  for (const name of [...gatesByProfile[profile], ...reviews].sort()) {
     const expected = reviews.includes(name) && !applicable ? "skipped" : "success";
     const actual = results[name]?.result ?? "missing";
     if (actual !== expected) problems.push(name + ": " + actual + " (expected " + expected + ")");
@@ -22,7 +28,7 @@ module.exports = { reviewsApplicable, failures };
 if (require.main === module) {
   const event = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
   const applicable = reviewsApplicable(event, process.env.GITHUB_REPOSITORY);
-  const problems = failures(JSON.parse(process.env.RESULTS), applicable);
+  const problems = failures(JSON.parse(process.env.RESULTS), applicable, process.env.CI_CHECK_PROFILE);
   if (problems.length) {
     console.error(problems.join("\n"));
     process.exitCode = 1;

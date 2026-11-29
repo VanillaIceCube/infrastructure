@@ -14,7 +14,7 @@ Follow FullStackTemplate’s rollout policy for shared changes. Record adoption 
 
 ## 🔗 Shared CI for applications
 
-The applications and Infrastructure call the same lint and test gates. The required `application` input selects the jobs. The three app callers pass `true`, and Infrastructure passes `false`. Forks inherit their repository’s setting. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job. The existing application rules require those names individually. Infrastructure and AgentHub use their own `Required CI` and `Dependabot Policy` checks.
+The applications and Infrastructure call the same lint and test gates. The required `application` input selects the jobs. The three app callers pass `true`, and Infrastructure passes `false`. Forks inherit their repository’s setting. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
 
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
@@ -47,7 +47,18 @@ Use the architecture guide for action and script filenames, test placement, and 
 
 ### Main branch required checks
 
-`Required CI` waits for every independent gate and all three applicable reviews. It checks for failed, cancelled or unexpectedly skipped jobs. A failed path detector cannot excuse a skipped suite. Fork PRs run the independent gates without reviewer credentials. Applicable same-repository reviewers need a usable current-head verdict.
+Use the [required check profiles](../.github/config/required-checks.json) to configure GitHub Actions contexts on `main`. All five repositories use the common and reviewer profiles. FullStackTemplate, Notoli, and MacroMapper also use the application profile. Infrastructure and AgentHub each add their own checks. AgentHub selects CodeQL scope from the repository tree. Preserve the existing PR-only bypass in each ruleset.
+
+`Required CI` requires all applicable results. Application lint and test summaries and `CodeQL Results` validate scoped child jobs. Fork PRs run independent gates without reviewer credentials. Same-repository reviews require a usable current-head verdict where the repo runs reviewers. Scheduled alerts, deployments, and the conditional standalone Code Scanning `CodeQL` status stay outside the required profiles.
+
+Roll out the provider workflows before activating new check names. Verify the contexts on fresh human and Dependabot PRs, including docs-only, frontend, and backend changes. From the Infrastructure checkout, preview the check names and GitHub Actions bindings for each main ruleset.
+
+```sh
+gh api "repos/VanillaIceCube/<repository>/rulesets/<main-ruleset-id>" \
+  | node .github/scripts/plan-required-checks.js <repository>
+```
+
+Apply the proposed contexts while preserving the other ruleset settings. Read back the rules and rerun the preview to confirm parity. Verify that a failed check blocks an ordinary merge and that an intentional bypass appears in the ruleset audit.
 
 ### Protected Dependabot auto-merge
 

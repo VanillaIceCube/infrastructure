@@ -7,12 +7,116 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const YAML = require("yaml");
+const { failures } = require("../../scripts/validate-ci-results");
+const { planRequiredChecks, requiredContexts } = require("../../scripts/plan-required-checks");
+const { reviews } = require("../../config/required-checks.json");
 
 const workflow = name => YAML.parse(fs.readFileSync(path.join(".github/workflows", name + ".yml"), "utf8"));
 const ci = workflow("ci-orchestrator");
 const app = fs.existsSync("deploy/production/app.json");
 const owner = "VanillaIceCube/";
 const shared = (repo, file) => owner + repo + "/.github/workflows/" + file + ".yml@main";
+
+test("required check profiles keep application parity and only plan status context additions and bindings", () => {
+  const expected = requiredContexts("fullstack-template");
+  for (const repo of ["notoli", "macromapper"]) assert.deepEqual(requiredContexts(repo), expected);
+  for (const repository of ["infrastructure", "agent-hub", "fullstack-template", "notoli", "macromapper"]) {
+    const contexts = requiredContexts(repository);
+    assert.equal(new Set(contexts).size, contexts.length);
+    for (const name of ["Required CI", "Dependabot Policy", "Secret scan / Gitleaks", "CodeQL / CodeQL Results", ...reviews]) {
+      assert.ok(contexts.includes(name), repository + ": " + name);
+    }
+    assert.ok(!contexts.includes("CodeQL"));
+  }
+  const ruleset = {
+    enforcement: "active",
+    bypass_actors: [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "pull_request" }],
+    rules: [
+      { type: "pull_request" },
+      { type: "required_status_checks", parameters: { required_status_checks: [{ context: "Auto Merge" }] } },
+    ],
+  };
+  const original = structuredClone(ruleset);
+  const plan = planRequiredChecks("notoli", ruleset);
+  assert.deepEqual(ruleset, original);
+  assert.deepEqual(plan.add, expected.filter(name => name !== "Auto Merge"));
+  assert.deepEqual(plan.bindToGitHubActions, ["Auto Merge"]);
+  assert.deepEqual(plan.requiredStatusChecks, expected.map(context => ({ context, integration_id: 15368 })));
+  ruleset.rules[1].parameters.required_status_checks.push({ context: "External check", integration_id: 1 });
+  assert.throws(() => planRequiredChecks("notoli", ruleset), /Review the existing requirement/);
+});
+
+test("the application CI summary rejects missing or unexpectedly skipped independent gates and reviews", () => {
+  const names = ["lints", "tests", "codeql", "dependency-vulnerability", "dependency-malware", "secrets",
+    "auto-merge", "code-review", "build-review", "security-review"];
+  if (app) {
+    const job = ci.jobs.result;
+    assert.equal(job.name, "Required CI");
+    assert.equal(job.if, "always()");
+    assert.deepEqual([...job.needs].sort(), [...names].sort());
+    const [checkout, validate] = job.steps;
+    assert.equal(checkout.with.repository, owner + "infrastructure");
+    assert.equal(checkout.with.ref, "main");
+    assert.equal(checkout.with["persist-credentials"], false);
+    assert.equal(validate.env.CI_CHECK_PROFILE, "application");
+    assert.equal(validate.env.RESULTS, "${{ toJSON(needs) }}");
+    assert.equal(validate.run, "node " + checkout.with.path + "/.github/scripts/validate-ci-results.js");
+  }
+  const results = Object.fromEntries(names.map(name => [name, { result: "success" }]));
+  assert.deepEqual(failures(results, true, "application"), []);
+  results["security-review"].result = "skipped";
+  assert.deepEqual(failures(results, true, "application"), ["security-review: skipped (expected success)"]);
+  for (const name of ["code-review", "build-review"]) results[name].result = "skipped";
+  assert.deepEqual(failures(results, false, "application"), []);
+  delete results["dependency-malware"];
+  results["auto-merge"].result = "cancelled";
+  assert.deepEqual(failures(results, false, "application"), [
+    "auto-merge: cancelled (expected success)", "dependency-malware: missing (expected success)",
+  ]);
+});
+
+test("AgentHub requires all reviewer results for same-repository PRs and accepts fork skips", () => {
+  const reviewers = ["code-review", "build-review", "security-review"];
+  const results = Object.fromEntries(["lint", "codeql", "secrets", "dependencies", ...reviewers]
+    .map(name => [name, { result: "success" }]));
+  assert.deepEqual(failures(results, true, "agent-hub"), []);
+  results["build-review"].result = "failure";
+  assert.deepEqual(failures(results, true, "agent-hub"), ["build-review: failure (expected success)"]);
+  for (const name of reviewers) results[name].result = "skipped";
+  assert.deepEqual(failures(results, false, "agent-hub"), []);
+  assert.equal(failures(results, true, "agent-hub").length, reviewers.length);
+  assert.throws(() => failures(results, true, "unknown"), /Unknown CI check profile/);
+});
+
+test("the CodeQL result checks selected analyzers and rejects invalid scope", () => {
+  const provider = path.join(__dirname, "../../workflows/alert-codeql.yml");
+  const [step] = YAML.parse(fs.readFileSync(provider, "utf8")).jobs.results.steps;
+  const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+  const inputs = {
+    changes: { result: "success", outputs: { scope_status: "success", python: "false", javascript: "true", actions: "true" } },
+    "analyze-python": { result: "skipped" },
+    "analyze-javascript": { result: "success" },
+    "analyze-actions": { result: "success" },
+  };
+  function run(results) {
+    return spawnSync(bash, ["-e", "-c", step.run], { env: { ...process.env, RESULTS: JSON.stringify(results) }, encoding: "utf8" });
+  }
+  const passed = run(inputs);
+  assert.equal(passed.status, 0, passed.stderr);
+  const docsOnly = structuredClone(inputs);
+  for (const language of ["javascript", "actions"]) {
+    docsOnly.changes.outputs[language] = "false";
+    docsOnly["analyze-" + language].result = "skipped";
+  }
+  const skipped = run(docsOnly);
+  assert.equal(skipped.status, 0, skipped.stderr);
+  inputs["analyze-javascript"].result = "skipped";
+  assert.match(run(inputs).stderr, /javascript: scope=true, result=skipped/);
+  delete inputs.changes.outputs.actions;
+  assert.match(run(inputs).stderr, /actions: scope=null/);
+  inputs.changes.result = "failure";
+  assert.match(run(inputs).stderr, /CodeQL scope detection failed/);
+});
 
 test("the Actions upload omits only accepted shared workflow findings", t => {
   const file = path.join(__dirname, "../../workflows/alert-codeql.yml");

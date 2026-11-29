@@ -12,7 +12,7 @@ flowchart TD
     subgraph gates["Independent gates"]
         lints["Lints<br/>Infrastructure lint"]
         tests["Tests<br/>Gateway, release and automation"]
-        codeql["CodeQL<br/>Detect scope, then analyze selected<br/>Python, JavaScript/TypeScript and GitHub Actions"]
+        codeql["CodeQL<br/>Detect scope, then analyze selected languages<br/>and verify scoped analyzer results"]
         dependency_vulnerability["Vulnerability<br/>GitHub Dependency Review"]
         secrets["Secret scan<br/>Gitleaks"]
     end
@@ -22,7 +22,7 @@ flowchart TD
         security_review["AI Security Review<br/>RoboCop reviews scanner evidence"]
     end
     subgraph outcome["CI result"]
-        result["Required CI<br/>Evaluate gates and applicable reviews;<br/>verify rule access on same-repo PRs"]
+        result["Required CI<br/>Require all gates and applicable reviews"]
     end
     pr --> lints
     pr --> tests
