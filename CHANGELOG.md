@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Collect pipeline diagrams in [Workflows](docs/WORKFLOWS.md) and automation upkeep in [Maintenance](docs/MAINTENANCE.md).
 - Collect setup, architecture and ticket guidance in `docs/` and document GitHub pipelines by trigger.
 - Add an architecture guide and document JudeVerse ownership, human-first engineering, cross-repository parity, ticket tracking, and verification.
 - Use a plain description for the [ticket body](docs/TICKETS.md).

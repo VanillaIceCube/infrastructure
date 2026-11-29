@@ -50,7 +50,7 @@ Write code that a human maintainer can read, debug, and own. A reviewer should b
 
 - Changing ingress, host preparation, routes, or trust? Read the [gateway guide](gateway/README.md).
 - Changing the launcher, bundle, backups, or consumer source pin? Read the [application release standard](deploy/README.md).
-- Changing shared checks, alert coverage, or settings? Read the [workflow guide](.github/workflows/README.md) and [GitHub setup](docs/SETUP.md).
+- Changing shared checks, alert coverage, or settings? Read the [workflow guide](docs/MAINTENANCE.md#shared-ci-for-applications) and [GitHub setup](docs/SETUP.md).
 
 ## Ticket workflow
 
