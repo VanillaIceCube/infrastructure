@@ -79,7 +79,7 @@ test("shared CI follows main and third-party actions still require a commit", ()
   for (const target of [
     "VanillaIceCube/infrastructure/.github/workflows/alert-codeql.yml",
     "VanillaIceCube/agent-hub/.github/workflows/review-code.yml",
-    "vanillaicecube/infrastructure/.github/workflows/gate-branch-rules.yml",
+    "vanillaicecube/infrastructure/.github/workflows/gate-test.yml",
   ]) {
     assert.deepEqual(checkUse(target + "@main"), []);
     for (const other of [revision, "v1", "feature/main"]) {

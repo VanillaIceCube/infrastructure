@@ -1,0 +1,38 @@
+{
+  "common": [
+    "Required CI",
+    "Dependabot Policy",
+    "CodeQL / Detect CodeQL Scope",
+    "CodeQL / Analyze Python",
+    "CodeQL / Analyze JavaScript/TypeScript",
+    "CodeQL / Analyze GitHub Actions",
+    "CodeQL / CodeQL Results",
+    "Vulnerability / Vulnerability",
+    "Secret scan / Gitleaks"
+  ],
+  "reviews": [
+    "AI Code Review / Obi-Wan Code-nobi code review",
+    "AI Build Sheriff Review / Lint Eastwood build sheriff review",
+    "AI Security Review / RoboCop security review"
+  ],
+  "infrastructure": [
+    "Lints / Infrastructure lint",
+    "Tests / validate"
+  ],
+  "agent-hub": [
+    "Workflow lint"
+  ],
+  "application": [
+    "Lints / Detect Changes",
+    "Lints / Lint Frontend (ESLint + Prettier)",
+    "Lints / Lint Backend (Ruff)",
+    "Lints / Lint Results",
+    "Tests / Detect Changes",
+    "Tests / Frontend Tests (React)",
+    "Tests / Backend Tests (Django)",
+    "Tests / Automation Tests (Node)",
+    "Tests / Development image builds",
+    "Tests / Test Results",
+    "Malware / Malware"
+  ]
+}

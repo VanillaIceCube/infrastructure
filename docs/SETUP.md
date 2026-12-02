@@ -15,11 +15,34 @@ uv sync --locked
 
 Run `node .github/scripts/run-automation-tests.js` for the automation suite and `docker compose config --quiet` to validate the gateway Compose model. Use a disposable Docker environment for gateway integration and release tests. [Workflow diagnostics](MAINTENANCE.md#-checks-and-diagnostics) · [Gateway checks](../gateway/README.md#checks)
 
+### Playwright MCP
+
+Set up Playwright MCP once on the machine that runs Codex. You need Node.js 20 or later, npm, and a supported browser. Codex launches the server with an isolated browser profile. [Playwright MCP setup](https://github.com/microsoft/playwright-mcp#codex)
+
+On Windows, run this in PowerShell with the Codex desktop CLI available. It uses the active Node installation and keeps generated browser artifacts in the temporary directory.
+
+```powershell
+$node = (Get-Command node.exe -CommandType Application).Source
+$npx = Join-Path (Split-Path -Parent $node) 'node_modules/npm/bin/npx-cli.js'
+$outputDir = Join-Path $env:TEMP 'codex-playwright-mcp'
+codex.exe mcp add playwright -- $node $npx -y '@playwright/mcp@0.0.86' --isolated --output-dir $outputDir
+```
+
+On macOS or Linux, use the `codex` and `npx` commands on your `PATH`.
+
+```sh
+codex mcp add playwright -- npx -y '@playwright/mcp@0.0.86' --isolated --output-dir "${TMPDIR:-/tmp}/codex-playwright-mcp"
+```
+
+Restart Codex and type `/mcp` to confirm `playwright` is connected. Use a disposable test gateway and the affected local app for browser routing checks. Follow the [gateway verification guide](../gateway/README.md#checks) for the existing integration checks. [Codex MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=app#connect-codex-to-an-mcp-server)
+
+> Use Playwright MCP to open the disposable gateway URL I provide. Verify that the configured route reaches the expected local frontend and report the final URL and page.
+
 ## ⚙️ Repository settings
 
 Infrastructure owns the shared gateway, release tooling and reusable CI gates. Enable advanced CodeQL, the dependency graph, Dependabot alerts and security updates, and available secret scanning and push protection. RoboCop uses this repo's native issue fields. [Pipeline and workflow contracts](WORKFLOWS.md) · [Ticket fields](TICKETS.md)
 
 - **Reviewer credentials.** The installed Apps are Obi-Wan (`4276219`), Lint Eastwood (`4271110`) and RoboCop (`4271112`). Configure their IDs as Actions variables and set `OPENAI_REVIEWERS_PROJECT_ID` to the Infrastructure reviewer project. Each reviewer uses its own App PEM and OpenAI key. Store all six secrets in both Actions and Dependabot. Keep gateway SSH credentials in their deployment store. [Reviewer IDs, variable names and secret names](https://github.com/VanillaIceCube/fullstack-template/blob/05708ec4c30b3ccea813d3366439921551144c1c/docs/SETUP.md#reviewer-identities)
-- **Branch protection.** Both `main` and `env-prod` require PRs. On `main`, require resolved review threads, `Required CI` and `Dependabot Policy`. Verify the policy on a successful current-head PR before activating native auto-merge. Gateway promotion remains owner-authorized. [Protected Dependabot policy](MAINTENANCE.md#protected-dependabot-auto-merge)
+- **Branch protection.** Both `main` and `env-prod` require PRs. On `main`, require resolved review threads and the common, Infrastructure, and reviewer profiles from GitHub Actions. Preserve the existing PR-only bypass. Verify the policy on a successful current-head PR before activating native auto-merge. Gateway promotion remains owner-authorized. [Required checks](MAINTENANCE.md#main-branch-required-checks)
 - **Verification after settings changes.** Confirm the independent checks and three native review identities on a same-repository PR and a Dependabot PR. After the authorized merge, check the CodeQL baseline and RoboCop's access to alerts and issue fields. [Workflow diagnostics](MAINTENANCE.md#-checks-and-diagnostics)
 - **Host and release setup.** For gateway certificates, networks and the deployment identity, use the gateway guide. For the launcher and its application contract, use the release guide. [Gateway setup](../gateway/README.md) · [Shared releases](../deploy/README.md)

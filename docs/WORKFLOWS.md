@@ -7,12 +7,12 @@
 ## 🔍 On pull requests
 
 ```mermaid
-flowchart LR
+flowchart TD
     pr["PR to any branch except env-prod<br/>Opened, updated, reopened or ready for review"]
     subgraph gates["Independent gates"]
         lints["Lints<br/>Infrastructure lint"]
         tests["Tests<br/>Gateway, release and automation"]
-        codeql["CodeQL<br/>Detect scope, then analyze selected<br/>Python, JavaScript/TypeScript and GitHub Actions"]
+        codeql["CodeQL<br/>Detect scope, then analyze selected languages<br/>and verify scoped analyzer results"]
         dependency_vulnerability["Vulnerability<br/>GitHub Dependency Review"]
         secrets["Secret scan<br/>Gitleaks"]
     end
@@ -22,7 +22,7 @@ flowchart LR
         security_review["AI Security Review<br/>RoboCop reviews scanner evidence"]
     end
     subgraph outcome["CI result"]
-        result["Required CI<br/>Evaluate gates and applicable reviews;<br/>verify rule access on same-repo PRs"]
+        result["Required CI<br/>Require all gates and applicable reviews"]
     end
     pr --> lints
     pr --> tests
@@ -82,3 +82,9 @@ flowchart TD
     malware --> advisory["Classify malware advisories"]
     feed & deps & advisory --> triage["RoboCop reconciles each feed<br/>with issues in the calling repo"]
 ```
+
+<a id="manual-alert-runs"></a>
+
+### Run alert workflows manually
+
+In the repository’s **Actions** tab, select the alert workflow and run it on `main`. **Vulnerability Alert** and **Malware Alert** reconcile their feeds with the repository’s tickets. For **CodeQL Alert**, enable `scan_only` to run a full scan and upload results. Leave it disabled to reconcile existing CodeQL alerts with tickets.

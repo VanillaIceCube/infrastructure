@@ -159,14 +159,14 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: python
           # GitHub's security-and-quality suite includes security-extended: https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-query-suites
           queries: security-and-quality
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:python"
 
@@ -187,13 +187,13 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: javascript-typescript
           queries: security-and-quality
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:javascript-typescript"
 
@@ -214,13 +214,13 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: actions
           queries: security-and-quality
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: "/language:actions"
           output: ${{ runner.temp }}/codeql-actions
@@ -243,10 +243,37 @@ jobs:
           done
 
       - name: Upload CodeQL Actions results
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: ${{ runner.temp }}/codeql-actions
           category: "/language:actions"
+
+  results:
+    name: CodeQL Results
+    if: always() && github.event_name == 'pull_request' && inputs.scan_only
+    needs: [changes, analyze-python, analyze-javascript, analyze-actions]
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require scope detection and applicable analyzers
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            . as $jobs |
+            if .changes.result != "success" or .changes.outputs.scope_status != "success" then
+              error("CodeQL scope detection failed")
+            else
+              ["python", "javascript", "actions"] | map(
+                . as $language |
+                $jobs.changes.outputs[$language] as $scope |
+                $jobs["analyze-" + $language].result as $result |
+                select(($scope != "true" and $scope != "false") or
+                  $result != (if $scope == "true" then "success" else "skipped" end))
+                | "\($language): scope=\($scope), result=\($result)"
+              ) | if length == 0 then true else error(join(", ")) end
+            end
+          ' <<< "$RESULTS"
 
   aggregate:
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only
