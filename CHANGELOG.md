@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-11-29
+
+### Added
+
+- Document when to use Context7 and how to set up Playwright MCP for local browser checks. [Contributor guide](AGENTS.md) · [Playwright MCP setup](docs/SETUP.md#playwright-mcp)
+
 ## 2026-11-28
 
 ### Added
@@ -19,6 +25,7 @@ All notable changes to this project are documented in this file.
 
 - Define the required pull request checks for all five JudeVerse repos and verify each CodeQL analyzer result against its scope. [Required checks](docs/MAINTENANCE.md#main-branch-required-checks)
 - Document which manual alert runs scan source and which reconcile security tickets in the [workflow guide](docs/WORKFLOWS.md#manual-alert-runs).
+- Use the repository’s `AGENT_HUB_PUBLISH_REVIEWS` setting to control native PR review publication.
 - Organize the gateway guide around host preparation and operations, and replace CI migration history with current rollout and rollback instructions.
 - Validate the pinned Infrastructure release guide in each application's consolidated deployment README. Older app branches can still use their separate production guide.
 - Apply the accepted internal `@main` exception to CodeQL Actions reports before upload.
