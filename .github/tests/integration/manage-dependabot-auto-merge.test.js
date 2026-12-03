@@ -486,6 +486,23 @@ test("SHA-only signed Action metadata takes a reviewed manual path without semve
   await assert.rejects(h.enable(), /metadata is missing/);
 });
 
+test("signed indirect npm updates without an update type require a reviewed lockfile-only change and manual merge", async () => {
+  const h = harness();
+  h.dependencies = [{ "dependency-name": "cross-spawn", "dependency-type": "indirect", "dependency-version": "7.1.2" }];
+  h.files = [{ filename: "frontend/package-lock.json" }];
+  assert.equal(await h.enable(), "ineligible");
+  assert.deepEqual(h.calls, []);
+  h.reviews.pop();
+  await assert.rejects(h.enable(), /Missing current-head approval/);
+  h.reviews = harness().reviews;
+  h.files[0].previous_filename = "frontend/package.json";
+  await assert.rejects(h.enable(), /lockfile-only/);
+  h.files = [];
+  await assert.rejects(h.enable(), /lockfile-only/);
+  h.dependencies[0]["update-type"] = null;
+  await assert.rejects(h.enable(), /metadata is missing or invalid/);
+});
+
 test("inconsistent success/in-progress checks wait for actual completion, boundedly", async () => {
   const h = harness();
   const detector = h.checks.find(check => check.name === "Tests / validate");
