@@ -242,6 +242,10 @@ async function enableAutoMerge({ github, context, core, policyCheckId, expected,
     throw new Error("PR identity or head changed after check readiness validation");
   }
   const dependencies = parseMetadata(commits[0].commit.message);
+  if (dependencies.some((dependency) => dependency.indirectLockfile) &&
+      (!paths.length || !paths.every((file) => /(?:^|\/)package-lock\.json$/.test(file)))) {
+    throw new Error("Unclassified indirect dependency requires an npm lockfile-only diff");
+  }
   if (dependencies.some((dependency) => dependency.shaOnly) &&
       (!paths.length || !paths.every((file) => /^\.github\/(?:workflows\/[^/]+\.ya?ml|actions\/.+\/action\.ya?ml)$/.test(file)))) {
     throw new Error("SHA-only metadata requires an exclusively GitHub Actions YAML diff; manual investigation required");

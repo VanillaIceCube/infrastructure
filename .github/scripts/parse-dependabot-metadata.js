@@ -13,14 +13,19 @@ function parseMetadata(message) {
       throw new Error("Dependabot update metadata is missing or incomplete");
     }
     const updateType = dependency["update-type"];
+    const unclassified = !Object.hasOwn(dependency, "update-type");
+    const version = dependency["dependency-version"];
     // SHA-only Actions updates require a manual merge. A hash has no semver classification.
-    const shaOnly = !Object.hasOwn(dependency, "update-type")
+    const shaOnly = unclassified
       && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?$/.test(dependencyName)
-      && /^[a-f0-9]{40}$/.test(dependency["dependency-version"]);
-    if (!shaOnly && !["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"].includes(updateType)) {
+      && /^[a-f0-9]{40}$/.test(version);
+    // An indirect npm update can report the new version without classifying the change.
+    const indirectLockfile = unclassified && dependency["dependency-type"] === "indirect"
+      && typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version);
+    if (!shaOnly && !indirectLockfile && !["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"].includes(updateType)) {
       throw new Error("Dependabot update metadata is missing or invalid");
     }
-    return { dependencyName, updateType: updateType ?? null, shaOnly };
+    return { dependencyName, updateType: updateType ?? null, shaOnly, indirectLockfile };
   });
 }
 

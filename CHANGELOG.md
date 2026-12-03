@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-02
+
+### Fixed
+
+- Run the shared malware scanner from its Infrastructure workflow commit and inspect both application revisions in a bare Git repository. [#214](https://github.com/VanillaIceCube/infrastructure/issues/214)
+- Route signed indirect npm updates that omit the update type to owner review after the lockfile and approval checks pass.
+
 ## 2026-11-29
 
 ### Added
