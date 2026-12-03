@@ -69,6 +69,8 @@ The policy uses the changed paths returned by GitHub. An empty list selects no f
 
 The follow-up resolves the successful CI run to its open PR into `main`. It reads the reviewed policy, the proposed commit as data, the required status checks and the three reviewers’ current-head approvals. Every repo must require `Required CI` from GitHub Actions. App Dependabot auto-merge may pause between the app workflow changes and the Infrastructure policy update. Signed patch/minor metadata can qualify for native auto-merge with `expectedHeadOid`. Major updates and SHA-only Action changes without a verified update type need owner review. An open alert on an updated package blocks automatic eligibility if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion has separate owner authorization. [Repository configuration](SETUP.md)
 
+Dependabot can omit the update type for an indirect npm dependency. When its signed metadata gives a numeric three-part version and the diff changes only npm lockfiles, the owner can merge after the required checks and all three current-head approvals pass.
+
 ### Security-alert configuration contract
 
 Infrastructure schedules the feeds and supplies the caller’s `AI_REVIEW_*` settings, read credentials and optional `ROBOCOP_PARENT_ISSUE`. CodeQL scanning and ticket reconciliation run independently. Findings published after a feed is read are available on its next run. [Scheduled runs](WORKFLOWS.md#scheduled-runs) · [Caller setup](SETUP.md)
