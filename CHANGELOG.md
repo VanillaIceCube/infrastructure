@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-05
+
+### Changed
+
+- Application deploys use a single SSH port for reservation, upload, and activation. The shared workflow defaults to port 22 and accepts the existing repository override.
+
 ## 2026-12-04
 
 ### Added

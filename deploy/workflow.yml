@@ -14,6 +14,8 @@ jobs:
     if: github.ref == 'refs/heads/env-prod'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Verify shared release standard
@@ -97,7 +99,7 @@ __EXTRA_ENV__
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
-          port: ${{ vars.DEPLOY_PORT || '22' }}
+          port: ${{ env.DEPLOY_PORT }}
           envs: DEPLOY_PATH,RELEASE_ID
           script: |
             set -eu
@@ -114,7 +116,7 @@ __EXTRA_ENV__
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
-          port: ${{ vars.DEPLOY_PORT || '22' }}
+          port: ${{ env.DEPLOY_PORT }}
           source: release_bundle/*
           target: ${{ vars.DEPLOY_PATH }}/incoming/${{ steps.bundle.outputs.release_id }}
           strip_components: 2
@@ -128,7 +130,7 @@ __EXTRA_ENV__
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
-          port: ${{ vars.DEPLOY_PORT || '22' }}
+          port: ${{ env.DEPLOY_PORT }}
           envs: DEPLOY_PATH,RELEASE_ID
           command_timeout: 15m
           script: |

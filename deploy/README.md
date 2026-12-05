@@ -10,7 +10,7 @@
 
 The deployment identity owns the app root and its `incoming/` directory (0700) and can access the existing nonempty `db.sqlite3`. The host operator provisions the external networks, gateway, and `/var/lib/jude-deploy-locks` with a stable `maintenance.lock` and `<app>.lock` (0600). The gateway holds the maintenance lock exclusively during its own launch.
 
-`app.json` declares each app’s service and container names, network membership, exact trusted peers, database bind, production environment values, and readiness responses. An offline companion application may be absent. An unexpected peer, subnet or published backend port fails the checks. Each app lists its SSH inputs, secrets and MCP settings under **Production releases** in its own `deploy/README.md`.
+`app.json` declares each app’s service and container names, network membership, exact trusted peers, database bind, production environment values, and readiness responses. An offline companion application may be absent. An unexpected peer, subnet or published backend port fails the checks. The workflow uses `DEPLOY_PORT` for directory reservation, upload, and activation. It defaults to port 22 when the repository variable is unset. Each app lists its SSH inputs, secrets and MCP settings under **Production releases** in its own `deploy/README.md`.
 
 <a id="launch"></a>
 
