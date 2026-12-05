@@ -10,5 +10,5 @@ runs:
     - shell: bash
       env:
         GH_TOKEN: ${{ inputs.project-token }}
-        ISSUE_URL: ${{ github.event.issue.html_url }}
+        ISSUE_ID: ${{ github.event.issue.node_id }}
       run: node "$GITHUB_ACTION_PATH/judeverse-project.js"
