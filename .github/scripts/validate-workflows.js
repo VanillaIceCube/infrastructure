@@ -56,7 +56,6 @@ function check(source, name) {
           }
           const ref = value.value;
           if (ref.startsWith("./")) break;
-          if (ref === "VanillaIceCube/infrastructure/.github/actions/judeverse-project@main") break;
           const [target] = ref.split("@");
           const [owner, repository, ...entry] = target.split("/");
           if (sharedCiRepository.test(owner + "/" + repository)) {
