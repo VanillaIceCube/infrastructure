@@ -1,0 +1,14 @@
+name: Add issue to JudeVerse
+description: Add the issue from the triggering event to the JudeVerse project.
+inputs:
+  project-token:
+    description: Token with write access to the JudeVerse project.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.project-token }}
+        ISSUE_URL: ${{ github.event.issue.html_url }}
+      run: node "$GITHUB_ACTION_PATH/judeverse-project.js"

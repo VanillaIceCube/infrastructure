@@ -1,0 +1,22 @@
+name: Triage Project
+
+on:
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  add-issue:
+    if: github.repository == 'VanillaIceCube/infrastructure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Add issue to JudeVerse
+        uses: ./.github/actions/judeverse-project
+        with:
+          project-token: ${{ secrets.JUDEVERSE_PROJECT_TOKEN }}

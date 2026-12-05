@@ -40,6 +40,16 @@ Restart Codex and type `/mcp` to confirm `playwright` is connected. Use a dispos
 
 ## ⚙️ Repository settings
 
+### JudeVerse project intake
+
+Store a dedicated credential as the `JUDEVERSE_PROJECT_TOKEN` Actions repository secret in infrastructure, agent-hub, fullstack-template, macromapper and notoli. For the user-owned project and these public repositories, use a classic personal access token with the `project` scope from an account with write access to JudeVerse. Rotate it in all five callers before expiry. [GitHub Projects API authentication](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
+
+Publish Infrastructure's `judeverse-project` action to `main` before enabling the external callers. Opening or reopening an issue starts the repository's **Triage Project** workflow, which adds the issue to project 14. RoboCop publishes tickets with its GitHub App installation token, so its issue events trigger intake too. GitHub suppresses issue-triggered runs for tickets created with the default `GITHUB_TOKEN`. [GitHub Actions trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+
+To verify intake after rollout, open an issue in each repository and locate its card on the [Detailed Kanban](https://github.com/users/VanillaIceCube/projects/14/views/2). Close and reopen one issue and compare its project item ID and status immediately before and after intake, accounting for the board's own status automations.
+
+### CI and release settings
+
 Infrastructure owns the shared gateway, release tooling and reusable CI gates. Enable advanced CodeQL, the dependency graph, Dependabot alerts and security updates, and available secret scanning and push protection. RoboCop uses this repo's native issue fields. [Pipeline and workflow contracts](WORKFLOWS.md) · [Ticket fields](TICKETS.md)
 
 - **Reviewer credentials.** The installed Apps are Obi-Wan (`4276219`), Lint Eastwood (`4271110`) and RoboCop (`4271112`). Configure their IDs as Actions variables and set `OPENAI_REVIEWERS_PROJECT_ID` to the Infrastructure reviewer project. Each reviewer uses its own App PEM and OpenAI key. Store all six secrets in both Actions and Dependabot. Keep gateway SSH credentials in their deployment store. [Reviewer IDs, variable names and secret names](https://github.com/VanillaIceCube/fullstack-template/blob/05708ec4c30b3ccea813d3366439921551144c1c/docs/SETUP.md#reviewer-identities)
