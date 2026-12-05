@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- New and reopened issues enter the JudeVerse project automatically. [Project intake setup](docs/SETUP.md#judeverse-project-intake)
+- The reusable Triage Project workflow adds new and reopened issues from all five repositories to the JudeVerse project. [Project intake setup](docs/SETUP.md#judeverse-project-intake)
 
 ## 2026-12-02
 

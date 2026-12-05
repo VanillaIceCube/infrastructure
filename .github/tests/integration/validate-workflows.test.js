@@ -80,13 +80,14 @@ test("shared CI follows main and third-party actions still require a commit", ()
     "VanillaIceCube/infrastructure/.github/workflows/alert-codeql.yml",
     "VanillaIceCube/agent-hub/.github/workflows/review-code.yml",
     "vanillaicecube/infrastructure/.github/workflows/gate-test.yml",
-    "VanillaIceCube/infrastructure/.github/actions/judeverse-project",
+    "VanillaIceCube/infrastructure/.github/workflows/triage-project.yml",
   ]) {
     assert.deepEqual(checkUse(target + "@main"), []);
     for (const other of [revision, "v1", "feature/main"]) {
       assert.match(checkUse(target + "@" + other + " # version")[0], /reusable workflow on @main/);
     }
   }
+  assert.match(checkUse("VanillaIceCube/infrastructure/.github/actions/judeverse-project@main")[0], /reusable workflow on @main/);
   assert.match(checkUse("VanillaIceCube/infrastructure/.github/actions/review-dependencies@main")[0], /reusable workflow on @main/);
   assert.match(checkUse("VanillaIceCube/agent-hub/.github/actions/judeverse-project@main")[0], /reusable workflow on @main/);
   for (const target of ["actions/checkout", "another-owner/agent-hub", "VanillaIceCube/infrastructure-fork"]) {
