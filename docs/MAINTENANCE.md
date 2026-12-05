@@ -30,6 +30,8 @@ Inside a shared job, `job.workflow_sha` selects the revision containing its scri
 
 ### Migration and rollback
 
+The four external `triage-project.yml` callers use `VanillaIceCube/infrastructure/.github/actions/judeverse-project@main` directly. Infrastructure's own caller uses the local action from the event revision.
+
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
 
 CodeQL runs the full Actions query suite. Before upload, it filters only `actions/unpinned-tag` findings for the two internal reusable workflow providers at `@main`. Keep `security-events: write` on each caller’s scan job and the shared analyzer jobs that upload results.

@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-04
+
+### Added
+
+- New and reopened issues enter the JudeVerse project automatically. [Project intake setup](docs/SETUP.md#judeverse-project-intake)
+
 ## 2026-12-02
 
 ### Fixed
