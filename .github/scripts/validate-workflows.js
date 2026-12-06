@@ -179,6 +179,7 @@ function deploymentReportingJob(proposed, repository) {
   }
   return deploymentCallers.has(repo) &&
     record.uses === "VanillaIceCube/infrastructure/" + deploymentReport + "@main" &&
+    record.permissions?.actions === "read" && record.permissions.contents === "read" &&
     triggers.length === 2 && Object.hasOwn(events, "workflow_dispatch") &&
     isDeepStrictEqual(events.workflow_run, { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] });
 }

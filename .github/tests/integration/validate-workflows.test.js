@@ -123,7 +123,7 @@ test("new deployment write access is confined to Infrastructure and its reportin
     permissions: {},
     jobs: { record: {
       uses: "VanillaIceCube/infrastructure/" + file + "@main",
-      permissions: { deployments: "write" },
+      permissions: { actions: "read", contents: "read", deployments: "write" },
     } },
   };
   function compare(proposed, repo, filename = file) {
@@ -133,6 +133,12 @@ test("new deployment write access is confined to Infrastructure and its reportin
   assert.deepEqual(compare(provider, "infrastructure"), []);
   for (const repo of ["fullstack-template", "macromapper", "notoli"]) {
     assert.deepEqual(compare(caller, repo), []);
+  }
+  for (const missing of ["actions", "contents"]) {
+    const permissions = { ...caller.jobs.record.permissions };
+    delete permissions[missing];
+    const proposal = { ...caller, jobs: { record: { ...caller.jobs.record, permissions } } };
+    assert.match(compare(proposal, "notoli").join("\n"), /requests deployments: write outside the trusted base grant/, missing);
   }
   for (const [proposal, repo, filename] of [
     [provider, "notoli"],
