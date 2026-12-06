@@ -16,7 +16,7 @@ The deployment identity owns the app root and its `incoming/` directory (0700) a
 
 ## 🚀 Launch
 
-1. The app workflow verifies the pinned source, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt.
+1. The app workflow verifies shared files against Infrastructure's `main`, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt.
 2. The launcher acquires a shared host maintenance lock and the app’s exclusive deployment lock. It checks the bundle, existing database, trusted gateway and external route networks before pulling the exact image digests.
 3. It prepares the enabled host worker, stops any previous worker, and stops this app’s frontend and backend. It verifies the SQLite backup and saves the existing containers before migrating.
 4. The new backend image runs `manage.py check --deploy` and `migrate --noinput`. Compose then starts both services and the launcher checks their port bindings, networks, direct backend response and public routes.
@@ -54,15 +54,15 @@ For a manual recovery rehearsal, copy the database into a private test directory
 
 ## 🔄 Update the source and its consumers
 
-1. Change [the launcher](release.py), [bundle builder](build_bundle.py), [workflow template](workflow.yml), or [tests](tests/) here. Each app compares its shared release files and its rendered workflow directly with the pinned source.
+1. Change [the launcher](release.py), [bundle builder](build_bundle.py), [workflow template](workflow.yml), or [tests](tests/) here. Each app compares its shared release files and its rendered workflow with the current Infrastructure `main`. Each check resolves the branch once so every file comes from the same commit.
 
-2. Commit the canonical files and set `shared_source.commit` in each app’s `deploy/production/app.json` to that SHA. Use the builder from that revision. When shared tests move, remove their old copies in the same change so discovery runs each test once. Run from the application root.
+2. Test the changes in each app using a sibling Infrastructure checkout. If the shared file list changes, first copy the updated builder to `deploy/production/build_bundle.py`. When shared tests move, remove their old copies in the same change so discovery runs each test once. Run from the application root.
 
    ```sh
    python3 deploy/production/build_bundle.py --check-parity --source-root ../infrastructure --sync
    python3 -m unittest discover -s deploy/tests -v
    ```
 
-3. Publish the canonical commit before remote consumer checks. `--check-parity` without `--source-root` checks the immutable GitHub revision. Infrastructure CI renders a disposable application using the [example release configuration](tests/fixtures). Each application also runs the release suite against its own configuration. `deploy/tests/unit` covers isolated release rules. `deploy/tests/integration` covers packaging, host checks and Docker launches. The discovery command above runs both directories.
+3. Merge the Infrastructure changes into `main` before running remote consumer checks. From each app, run `python3 deploy/production/build_bundle.py --check-parity --sync` to refresh the shared files and review the diff. CI runs the check without `--sync` and stops on differences. Infrastructure CI renders a disposable application using the [example release configuration](tests/fixtures). Each application also runs the release suite against its own configuration. `deploy/tests/unit` covers isolated release rules. `deploy/tests/integration` covers packaging, host checks and Docker launches. The discovery command above runs both directories.
 
 FullStackTemplate provides onboarding examples. Each live app controls its own promotion, credentials and production acceptance. Gateway operations are described in the [gateway guide](../gateway/README.md).
