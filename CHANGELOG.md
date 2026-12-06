@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-06
+
+### Fixed
+
+- Shared production deploys require the repository owner to start the run and trigger any retry, even when deployment reporting is disabled.
+
 ## 2026-12-05
 
 ### Added
