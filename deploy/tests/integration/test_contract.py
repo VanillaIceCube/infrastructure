@@ -21,6 +21,44 @@ ROOT = Path(builder.__file__).resolve().parents[2]
 
 
 class ContractTests(unittest.TestCase):
+    def test_signing_key_is_scoped_to_the_bundle_step(self):
+        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+            encoding="utf-8"
+        )
+        before, bundle = workflow.split("        id: bundle\n")
+        step, after = bundle.split("      - name:", 1)
+        self.assertNotIn("CLERK_KENT_PRIVATE_KEY", before + after)
+        self.assertEqual(step.count("secrets.CLERK_KENT_PRIVATE_KEY"), 1)
+        self.assertNotIn("toJSON(secrets", step)
+        self.assertIn("vars.DJANGO_FEEDBACK_PUBLIC_ENABLED == '1'", step)
+        self.assertIn("vars.FEEDBACK_TRIAGE_ENABLED == '1'", step)
+        self.assertIn(
+            "exec python3 deploy/production/build_bundle.py release_bundle", step
+        )
+
+    def test_bundle_preserves_multiline_key_and_outputs_only_release_id(self):
+        key = "synthetic-first-line\r\nsecond-line\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output"
+            target = root / "incoming"
+            env = environment() | {
+                "GITHUB_OUTPUT": str(output),
+                "CLERK_KENT_PRIVATE_KEY": key,
+                "DJANGO_FEEDBACK_PUBLIC_ENABLED": "1",
+            }
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch.dict(builder.DEFAULTS, CLERK_KENT_PRIVATE_KEY_JSON=""),
+            ):
+                builder.main([str(target)])
+            identity = f"{env['GITHUB_SHA']}-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
+            self.assertEqual(output.read_text(), f"release_id={identity}\n")
+            lines = (target / identity / ".backend.env").read_text().splitlines()
+            settings = dict(line.split("=", 1) for line in lines)
+            self.assertNotIn("CLERK_KENT_PRIVATE_KEY", settings)
+            self.assertEqual(json.loads(settings["CLERK_KENT_PRIVATE_KEY_JSON"]), key)
+
     def test_builder_requires_app_policy_before_creating_output(self):
         with (
             tempfile.TemporaryDirectory() as directory,

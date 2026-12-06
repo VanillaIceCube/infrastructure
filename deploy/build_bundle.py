@@ -36,6 +36,12 @@ def build(target, env):
         raise ValueError("Invalid source/run identity")
     identity = revision + "-" + attempt
     values = {key: env.get(key) or default for key, default in DEFAULTS.items()}
+    if "CLERK_KENT_PRIVATE_KEY_JSON" in values:
+        # The backend reads one line per setting. Encode only the named signing key.
+        signing_key = env.get("CLERK_KENT_PRIVATE_KEY", "")
+        values["CLERK_KENT_PRIVATE_KEY_JSON"] = (
+            json.dumps(signing_key) if signing_key else ""
+        )
     for key, fixed in FIXED.items():
         if env.get(key, fixed) != fixed:
             raise ValueError("Production setting mismatch: " + key)
@@ -216,7 +222,12 @@ def main(argv=None):
             parser.error(
                 "Provide a bundle target, or use --check-parity with verification options"
             )
-        print(build(args.target, os.environ))
+        identity = build(args.target, os.environ)
+        if output := os.getenv("GITHUB_OUTPUT"):
+            with open(output, "a", encoding="utf-8") as stream:
+                stream.write(f"release_id={identity}\n")
+        else:
+            print(identity)
 
 
 if __name__ == "__main__":
