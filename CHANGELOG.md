@@ -2,6 +2,37 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-06
+
+### Fixed
+
+- Shared production deploys require the repository owner to start the run and trigger any retry, even when deployment reporting is disabled.
+
+## 2026-12-05
+
+### Added
+
+- The shared app release workflow can record production outcomes and owner-verified restores in GitHub Deployments, with links to exact Actions attempts and the frontend and backend image digests. [Deployment records](deploy/README.md#github-deployment-records)
+
+### Fixed
+
+- Deployments now restore the host account’s ownership of the uploaded worker directory before validating the release.
+- The Python release builder now packages Clerk Kent’s signing key directly. Only the release ID goes to the workflow output.
+- Releases check for missing Clerk Kent credentials before stopping the app. The feedback worker can finish queued reports while public posting is paused.
+
+### Changed
+
+- The [contributor guide](AGENTS.md#commit-attribution) credits Codex in commit messages after verifying that OpenAI Codex is the active agent and helped make the changes.
+- Application release checks now resolve Infrastructure's `main` once per run. Apps can synchronize shared changes without editing a commit in each manifest. [Consumer updates](deploy/README.md#update-the-source-and-its-consumers)
+- Application releases can supervise a Django feedback worker on the host. The launcher backs up and adopts existing SQLite databases, shares their journals with the web app, and starts the worker after readiness passes. [Worker setup](deploy/workers/)
+- Application deploys use a single SSH port for reservation, upload, and activation. The shared workflow defaults to port 22 and accepts the existing repository override.
+
+## 2026-12-04
+
+### Added
+
+- The reusable Triage Project workflow adds new and reopened issues from all five repositories to the JudeVerse project. [Project intake setup](docs/SETUP.md#judeverse-project-intake)
+
 ## 2026-12-02
 
 ### Fixed

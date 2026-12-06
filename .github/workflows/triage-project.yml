@@ -1,0 +1,29 @@
+name: Triage Project
+
+on:
+  issues:
+    types: [opened, reopened]
+  workflow_call:
+    secrets:
+      JUDEVERSE_PROJECT_TOKEN:
+        description: Token with write access to the JudeVerse project.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  add-issue:
+    if: github.repository_owner == 'VanillaIceCube' && github.event_name == 'issues' && (github.event.action == 'opened' || github.event.action == 'reopened')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+
+      - name: Add issue to JudeVerse
+        uses: ./.github/actions/judeverse-project
+        with:
+          project-token: ${{ secrets.JUDEVERSE_PROJECT_TOKEN }}

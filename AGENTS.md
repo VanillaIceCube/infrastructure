@@ -24,6 +24,7 @@ Write code that a human maintainer can read, debug, and own. A reviewer should b
 
 - Solve the requested problem at its source. Build for the inputs and callers the project supports today. Leave speculative options, extension points, and unrelated cleanup out of the diff.
 - Keep one implementation of each business rule. Before consolidating paths, trace their callers, permissions, side effects, and failure behavior. Preserve meaningful differences between the sister apps.
+- Trace environment variables from their documented inputs through workflows and actions to the code that reads them. Define the default where the decision is made and pass overrides through callers. Verify behavior with the variable unset and with an explicit value.
 - Remove dead code, unused imports, stale configuration, and obsolete fallbacks that the change exposes. Check references, including registrations and configuration-driven callers, before deleting. Flag uncertain deletions for human review.
 - Validate inputs where they enter the system. Handle failures where recovery is possible and make unexpected failures visible. Preserve authorization, data integrity, concurrency controls, and error details callers rely on.
 
@@ -51,17 +52,21 @@ Use Context7 when working with unfamiliar, version-sensitive, or recently update
 - Before editing docs, check what the repository already covers. Update the owning guide when a change makes it inaccurate or when readers need new information to understand or act on the change. Link to existing guidance where it covers the detail. Cut filler and repetition.
 - For changes affecting users, contributors, or operators, update [CHANGELOG.md](CHANGELOG.md) in the same PR and describe the effect on the reader. Use the existing date or add one newest-first. Include only categories that have entries, in this order: Added, Fixed, Changed, Removed.
 
+### Commit attribution
+
+Check the active session's system-provided agent identity before adding Codex attribution. In commit and squash commit messages you write, add `Co-authored-by: Codex <codex@openai.com>` exactly once, and only if that identity confirms you are OpenAI Codex and you helped make the changes. Put the trailer in the final block after a blank line and preserve other trailers.
+
 ## 📌 Repository constraints
 
 - The owner's promotion of reviewed `main` to `env-prod` authorizes the automatic gateway deployment. Manual retries must also be owner-triggered. Initial host setup requires separate operator authorization. Follow the [gateway operations guide](gateway/README.md) and use disposable infrastructure for tests.
-- Keep independent app networks, exact proxy trust, private backups, readiness checks, and pinned consumer source intact. Scope cleanup to the operator-authorized resources.
+- Keep independent app networks, exact proxy trust, private backups, readiness checks, and consumer parity with `main` intact. Scope cleanup to the operator-authorized resources.
 - Keep the retired shared issuer and YNAB integration out of gateway routing. Follow the [owner decision](https://github.com/VanillaIceCube/infrastructure/issues/96).
 - Preserve required CI and Dependabot gates. Only eligible verified Dependabot updates may request protected auto-merge. Other merges require the owner’s decision.
 
 ## 📁 Where to work
 
 - Changing ingress, host preparation, routes, or trust? Read the [gateway guide](gateway/README.md).
-- Changing the launcher, bundle, backups, or consumer source pin? Read the [application release standard](deploy/README.md).
+- Changing the launcher, bundle, backups, or consumer parity check? Read the [application release standard](deploy/README.md).
 - Changing shared checks, alert coverage, or settings? Read the [workflow guide](docs/MAINTENANCE.md#shared-ci-for-applications) and [GitHub setup](docs/SETUP.md).
 
 ## 🎟️ Ticket workflow

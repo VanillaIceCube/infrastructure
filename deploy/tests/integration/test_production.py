@@ -113,7 +113,9 @@ class BundleTests(unittest.TestCase):
                 + "\nFRONTEND_IMAGE="
                 + environment()["FRONTEND_IMAGE"]
                 + "\nAPP_DB_PATH="
-                + str(path / "db.sqlite3").replace("\\", "/")
+                + str(path / (release.SHARED_DATABASE or "db.sqlite3")).replace(
+                    "\\", "/"
+                )
                 + "\n"
             )
             result = subprocess.run(
@@ -135,7 +137,7 @@ class BundleTests(unittest.TestCase):
                 check=True,
             )
             with patch.object(release, "compose", return_value=result.stdout):
-                release.validate_candidate_ports(bundle)
+                release.validate_candidate(bundle)
             model = json.loads(result.stdout)
             self.assertEqual(set(model["services"]), set(release.SERVICES))
             backend = model["services"][release.BACKEND]
@@ -259,10 +261,22 @@ class LaunchTests(unittest.TestCase):
         with self.assertRaises(release.ReleaseError):
             release.validate_bundle(self.bundle)
 
+    def test_worker_package_is_validated_before_launch(self):
+        release.validate_bundle(self.bundle)
+        workers = self.bundle / "workers"
+        unexpected = workers / "extra.py"
+        unexpected.touch()
+        with self.assertRaisesRegex(release.ReleaseError, "Unexpected"):
+            release.validate_bundle(self.bundle)
+        unexpected.unlink()
+        (workers / "feedback_worker.py").write_text("modified worker")
+        with self.assertRaisesRegex(release.ReleaseError, "checksum"):
+            release.validate_bundle(self.bundle)
+
     def test_launch_checks_the_host_before_and_after_starting_the_services(self):
         with (
             patch.object(release, "check_host") as host,
-            patch.object(release, "validate_candidate_ports"),
+            patch.object(release, "validate_candidate"),
             patch.object(release, "compose") as compose,
             patch.object(release, "migrate") as migrate,
             patch.object(release, "readiness") as ready,
@@ -285,7 +299,7 @@ class LaunchTests(unittest.TestCase):
     def test_migration_failure_exits_before_starting_services(self):
         with (
             patch.object(release, "check_host"),
-            patch.object(release, "validate_candidate_ports"),
+            patch.object(release, "validate_candidate"),
             patch.object(release, "compose") as compose,
             patch.object(
                 release, "migrate", side_effect=release.ReleaseError("migration failed")
@@ -305,7 +319,7 @@ class LaunchTests(unittest.TestCase):
 
         with (
             patch.object(release, "check_host"),
-            patch.object(release, "validate_candidate_ports"),
+            patch.object(release, "validate_candidate"),
             patch.object(release, "compose", side_effect=fail_backend_exec) as compose,
             patch.object(release, "migrate"),
             patch.object(release.time, "monotonic", side_effect=[0, 91]),

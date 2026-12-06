@@ -21,6 +21,59 @@ ROOT = Path(builder.__file__).resolve().parents[2]
 
 
 class ContractTests(unittest.TestCase):
+    def test_upload_restores_worker_directory_owner_before_launch(self):
+        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+            encoding="utf-8"
+        )
+        activation = workflow.split("      - name: Activate only ", 1)[1]
+        before_launch, launcher, _ = activation.partition(
+            'python3 "$bundle/release.py"'
+        )
+        self.assertTrue(launcher)
+        self.assertIn('bundle="$DEPLOY_PATH/incoming/$RELEASE_ID"', before_launch)
+        self.assertIn(
+            'chown --no-dereference --reference="$bundle" "$bundle/workers"',
+            before_launch,
+        )
+
+    def test_signing_key_is_scoped_to_the_bundle_step(self):
+        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+            encoding="utf-8"
+        )
+        before, bundle = workflow.split("        id: bundle\n")
+        step, after = bundle.split("      - name:", 1)
+        self.assertNotIn("CLERK_KENT_PRIVATE_KEY", before + after)
+        self.assertEqual(step.count("secrets.CLERK_KENT_PRIVATE_KEY"), 1)
+        self.assertNotIn("toJSON(secrets", step)
+        self.assertIn("vars.DJANGO_FEEDBACK_PUBLIC_ENABLED == '1'", step)
+        self.assertIn("vars.FEEDBACK_TRIAGE_ENABLED == '1'", step)
+        self.assertIn(
+            "exec python3 deploy/production/build_bundle.py release_bundle", step
+        )
+
+    def test_bundle_preserves_multiline_key_and_outputs_only_release_id(self):
+        key = "synthetic-first-line\r\nsecond-line\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output"
+            target = root / "incoming"
+            env = environment() | {
+                "GITHUB_OUTPUT": str(output),
+                "CLERK_KENT_PRIVATE_KEY": key,
+                "DJANGO_FEEDBACK_PUBLIC_ENABLED": "1",
+            }
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch.dict(builder.DEFAULTS, CLERK_KENT_PRIVATE_KEY_JSON=""),
+            ):
+                builder.main([str(target)])
+            identity = f"{env['GITHUB_SHA']}-{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
+            self.assertEqual(output.read_text(), f"release_id={identity}\n")
+            lines = (target / identity / ".backend.env").read_text().splitlines()
+            settings = dict(line.split("=", 1) for line in lines)
+            self.assertNotIn("CLERK_KENT_PRIVATE_KEY", settings)
+            self.assertEqual(json.loads(settings["CLERK_KENT_PRIVATE_KEY_JSON"]), key)
+
     def test_builder_requires_app_policy_before_creating_output(self):
         with (
             tempfile.TemporaryDirectory() as directory,
@@ -60,6 +113,16 @@ class ContractTests(unittest.TestCase):
                 check=True,
             )
             self.assertIn("--bundle", result.stdout)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    "from workers.feedback_worker import HostWorker",
+                ],
+                cwd=bundle,
+                check=True,
+            )
             self.assertNotIn("rollback", result.stdout)
             self.assertNotIn("shared-source", manifest)
 
@@ -77,7 +140,9 @@ class ContractTests(unittest.TestCase):
                 allowed,
                 {"notoli_backend_private", "notoli_default", "macromapper-ingress"},
             )
-        self.assertEqual(release.DB_TARGET, "/backend/db.sqlite3")
+        self.assertEqual(release.DB_TARGET, builder.FIXED["DJANGO_SQLITE_PATH"])
+        if release.SHARED_DATABASE:
+            self.assertEqual(release.DB_TARGET, "/data/db.sqlite3")
         self.assertEqual(release.DB_FILE, "db.sqlite3")
         if release.APP == "notoli":
             self.assertEqual(
@@ -209,8 +274,10 @@ class ContractTests(unittest.TestCase):
             path.write_text(approved, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "ci-deploy.yml"):
                 builder.check_parity(root, source_root)
-            (source_root / builder.SOURCE / "workflow.yml").write_text(
-                approved, encoding="utf-8"
+            template = source_root / builder.SOURCE / "workflow.yml"
+            new = "docker/login-action@" + "a" * 40
+            template.write_text(
+                template.read_text(encoding="utf-8").replace(old, new), encoding="utf-8"
             )
             builder.check_parity(root, source_root)
 
@@ -219,22 +286,67 @@ class ContractTests(unittest.TestCase):
         source_root = Path(directory) / "infrastructure"
         source = source_root / builder.SOURCE
         for target, name in builder.FILES.items():
-            consumer = root / target
             canonical = source / name
-            consumer.parent.mkdir(parents=True, exist_ok=True)
             canonical.parent.mkdir(parents=True, exist_ok=True)
-            data = (ROOT / target).read_bytes()
-            consumer.write_bytes(data)
-            canonical.write_bytes(data)
-        for name in ("deploy/production/app.json", ".github/workflows/ci-deploy.yml"):
-            target = root / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / name, target)
-        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_bytes()
-        (source / "workflow.yml").write_bytes(workflow)
+            shutil.copyfile(ROOT / target, canonical)
+        config = root / "deploy/production/app.json"
+        config.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "deploy/production/app.json", config)
+        deployed_workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+            encoding="utf-8"
+        )
+        workflow_header, _, _ = deployed_workflow.partition("    steps:\n")
+        (source / "workflow.yml").write_text(
+            f"{workflow_header}    steps:\n"
+            f"      - uses: docker/login-action@{'b' * 40}\n"
+            "__BEGIN_DEPLOYMENT_EVIDENCE__\n"
+            "      - name: Upload release image evidence\n"
+            "__END_DEPLOYMENT_EVIDENCE__\n",
+            encoding="utf-8",
+        )
+        builder.check_parity(root, source_root, sync=True)
         return root, source_root
 
-    def test_parity_uses_embedded_pin_and_offline_sync_restores_drift(self):
+    def test_deployment_reporting_only_controls_evidence_upload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, source_root = self.parity_fixture(directory)
+            app_path = root / "deploy/production/app.json"
+            config = json.loads(app_path.read_text(encoding="utf-8"))
+            config["workflow"].pop("deployment_records", None)
+            workflow_path = root / ".github/workflows/ci-deploy.yml"
+            for reporting in (
+                {},
+                {"deployment_records": False},
+                {"deployment_records": True},
+            ):
+                with self.subTest(reporting=reporting):
+                    app = config | {"workflow": config["workflow"] | reporting}
+                    app_path.write_text(json.dumps(app), encoding="utf-8")
+                    builder.check_parity(root, source_root, sync=True)
+                    workflow = workflow_path.read_text(encoding="utf-8")
+                    self.assertIn(
+                        "    if: github.ref == 'refs/heads/env-prod'"
+                        " && github.actor == github.repository_owner"
+                        " && github.triggering_actor == github.repository_owner\n",
+                        workflow,
+                    )
+                    self.assertEqual(
+                        "Upload release image evidence" in workflow,
+                        reporting.get("deployment_records", False),
+                    )
+
+    def test_sync_leaves_the_app_reporting_caller_owned_by_the_app(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, source_root = self.parity_fixture(directory)
+            caller = root / ".github/workflows/ci-record-deployment.yml"
+            caller.write_text("name: App deployment reporting\n", encoding="utf-8")
+            builder.check_parity(root, source_root, sync=True)
+            builder.check_parity(root, source_root)
+            self.assertEqual(
+                caller.read_text(encoding="utf-8"), "name: App deployment reporting\n"
+            )
+
+    def test_offline_sync_restores_drift_without_fetching_main(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
             unrelated = root / "deploy/local-helper.py"
@@ -244,10 +356,7 @@ class ContractTests(unittest.TestCase):
                 "urlopen",
                 side_effect=AssertionError("Offline check fetched source"),
             ):
-                self.assertEqual(
-                    builder.check_parity(root, source_root),
-                    builder.CONFIG["shared_source"]["commit"],
-                )
+                self.assertIsNone(builder.check_parity(root, source_root))
                 (root / "deploy/production/release.py").write_text(
                     "drift", encoding="utf-8"
                 )
@@ -274,32 +383,17 @@ class ContractTests(unittest.TestCase):
                 builder.check_parity(root, source_root, sync=True)
             self.assertEqual(target.read_text(encoding="utf-8"), "consumer drift")
 
-    def test_parity_rejects_invalid_embedded_source_before_fetching(self):
+    def test_parity_rejects_unknown_contract_before_fetching(self):
         with tempfile.TemporaryDirectory() as directory:
             root, _ = self.parity_fixture(directory)
             path = root / "deploy/production/app.json"
             config = json.loads(path.read_text(encoding="utf-8"))
-            for change, reason in (
-                ({"contract_version": 2}, "Unsupported release contract"),
-                (
-                    {"shared_source": {"repository": "other/repo", "commit": "a" * 40}},
-                    "canonical repository",
-                ),
-                (
-                    {
-                        "shared_source": {
-                            "repository": builder.REPOSITORY,
-                            "commit": "main",
-                        }
-                    },
-                    "full commit SHA",
-                ),
-            ):
-                path.write_text(json.dumps({**config, **change}), encoding="utf-8")
-                with patch.object(builder.urllib.request, "urlopen") as fetch:
-                    with self.assertRaisesRegex(ValueError, reason):
-                        builder.check_parity(root)
-                    fetch.assert_not_called()
+            config["contract_version"] = 2
+            path.write_text(json.dumps(config), encoding="utf-8")
+            with patch.object(builder.urllib.request, "urlopen") as fetch:
+                with self.assertRaisesRegex(ValueError, "Unsupported release contract"):
+                    builder.check_parity(root)
+                fetch.assert_not_called()
 
     def test_failed_shared_download_never_partially_syncs_consumer(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -324,15 +418,21 @@ class ContractTests(unittest.TestCase):
                 source.write_bytes(canonical)
                 builder.check_parity(root, source_root)
 
-    def test_remote_parity_fetches_the_immutable_pin_and_fails_closed(self):
+    def test_remote_parity_resolves_main_once_per_run_and_detects_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
-            pin = builder.CONFIG["shared_source"]
-            prefix = f"https://raw.githubusercontent.com/{builder.REPOSITORY}/{pin['commit']}/{builder.SOURCE}/"
+            main_url = "https://api.github.com/repos/VanillaIceCube/infrastructure/git/ref/heads/main"
+            commit = "a" * 40
+            resolutions = []
 
             def response(url, timeout):
-                self.assertTrue(url.startswith(prefix))
                 self.assertEqual(timeout, 30)
+                if url == main_url:
+                    resolutions.append(commit)
+                    ref = {"ref": "refs/heads/main", "object": {"sha": commit}}
+                    return BytesIO(json.dumps(ref).encode())
+                prefix = f"https://raw.githubusercontent.com/{builder.REPOSITORY}/{commit}/{builder.SOURCE}/"
+                self.assertTrue(url.startswith(prefix))
 
                 return BytesIO(
                     (
@@ -341,10 +441,28 @@ class ContractTests(unittest.TestCase):
                 )
 
             with patch.object(builder.urllib.request, "urlopen", side_effect=response):
-                self.assertEqual(builder.check_parity(root), pin["commit"])
+                self.assertEqual(builder.check_parity(root), commit)
+                commit = "b" * 40
                 (source_root / builder.SOURCE / "release.py").write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError, "deploy/production/release.py"):
                     builder.check_parity(root)
+                self.assertEqual(resolutions, ["a" * 40, "b" * 40])
+
+    def test_remote_parity_rejects_invalid_main_and_failed_downloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _ = self.parity_fixture(directory)
+            for branch, sha in (("other", "a" * 40), ("main", "bad")):
+                ref = {"ref": f"refs/heads/{branch}", "object": {"sha": sha}}
+                with (
+                    patch.object(
+                        builder.urllib.request,
+                        "urlopen",
+                        return_value=BytesIO(json.dumps(ref).encode()),
+                    ) as fetch,
+                    self.assertRaisesRegex(ValueError, "Invalid Infrastructure main"),
+                ):
+                    builder.check_parity(root)
+                fetch.assert_called_once()
             with (
                 patch.object(
                     builder.urllib.request,

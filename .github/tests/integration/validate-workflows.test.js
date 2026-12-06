@@ -80,13 +80,16 @@ test("shared CI follows main and third-party actions still require a commit", ()
     "VanillaIceCube/infrastructure/.github/workflows/alert-codeql.yml",
     "VanillaIceCube/agent-hub/.github/workflows/review-code.yml",
     "vanillaicecube/infrastructure/.github/workflows/gate-test.yml",
+    "VanillaIceCube/infrastructure/.github/workflows/triage-project.yml",
   ]) {
     assert.deepEqual(checkUse(target + "@main"), []);
     for (const other of [revision, "v1", "feature/main"]) {
       assert.match(checkUse(target + "@" + other + " # version")[0], /reusable workflow on @main/);
     }
   }
+  assert.match(checkUse("VanillaIceCube/infrastructure/.github/actions/judeverse-project@main")[0], /reusable workflow on @main/);
   assert.match(checkUse("VanillaIceCube/infrastructure/.github/actions/review-dependencies@main")[0], /reusable workflow on @main/);
+  assert.match(checkUse("VanillaIceCube/agent-hub/.github/actions/judeverse-project@main")[0], /reusable workflow on @main/);
   for (const target of ["actions/checkout", "another-owner/agent-hub", "VanillaIceCube/infrastructure-fork"]) {
     assert.match(checkUse(target + "@main # main")[0], /immutable SHA/);
     assert.deepEqual(checkUse(target + "@" + revision + " # v1"), []);
@@ -110,6 +113,44 @@ test("write permission is scoped to the same workflow and job", () => {
   assert.match(changedGrants(null, "permissions: {contents: write}", workflow)[0], /workflow requests contents: write/);
   const old = "jobs: {lint: {permissions: {checks: write}}}";
   assert.deepEqual(changedGrants(old, "permissions: {}\n" + old, workflow), []);
+});
+
+test("new deployment write access is confined to Infrastructure and its reporting callers", () => {
+  const file = ".github/workflows/ci-record-deployment.yml";
+  const provider = fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8");
+  const caller = {
+    on: { workflow_run: { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
+    permissions: {},
+    jobs: { record: {
+      uses: "VanillaIceCube/infrastructure/" + file + "@main",
+      permissions: { actions: "read", contents: "read", deployments: "write" },
+    } },
+  };
+  function compare(proposed, repo, filename = file) {
+    return changedGrants(null, typeof proposed === "string" ? proposed : YAML.stringify(proposed),
+      filename, null, "VanillaIceCube/" + repo);
+  }
+  assert.deepEqual(compare(provider, "infrastructure"), []);
+  for (const repo of ["fullstack-template", "macromapper", "notoli"]) {
+    assert.deepEqual(compare(caller, repo), []);
+  }
+  for (const missing of ["actions", "contents"]) {
+    const permissions = { ...caller.jobs.record.permissions };
+    delete permissions[missing];
+    const proposal = { ...caller, jobs: { record: { ...caller.jobs.record, permissions } } };
+    assert.match(compare(proposal, "notoli").join("\n"), /requests deployments: write outside the trusted base grant/, missing);
+  }
+  for (const [proposal, repo, filename] of [
+    [provider, "notoli"],
+    [provider.replace("ref: ${{ job.workflow_sha }}", "ref: ${{ github.sha }}"), "infrastructure"],
+    [caller, "agent-hub"],
+    [caller, "notoli", workflow],
+    [{ ...caller, on: { ...caller.on, pull_request: null } }, "notoli"],
+    [{ ...caller, jobs: { publish: caller.jobs.record } }, "notoli"],
+    [{ ...caller, jobs: { record: { ...caller.jobs.record, uses: "VanillaIceCube/infrastructure/.github/workflows/other.yml@main" } } }, "notoli"],
+  ]) {
+    assert.match(compare(proposal, repo, filename).join("\n"), /requests deployments: write outside the trusted base grant/);
+  }
 });
 
 test("Dependabot updates all CodeQL entry points together", () => {

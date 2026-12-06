@@ -1,4 +1,4 @@
-"""Build private release bundles or verify/sync their pinned shared implementation."""
+"""Build private release bundles or verify/sync shared tooling from Infrastructure main."""
 
 import argparse
 import hashlib
@@ -36,6 +36,12 @@ def build(target, env):
         raise ValueError("Invalid source/run identity")
     identity = revision + "-" + attempt
     values = {key: env.get(key) or default for key, default in DEFAULTS.items()}
+    if "CLERK_KENT_PRIVATE_KEY_JSON" in values:
+        # The backend reads one line per setting. Encode only the named signing key.
+        signing_key = env.get("CLERK_KENT_PRIVATE_KEY", "")
+        values["CLERK_KENT_PRIVATE_KEY_JSON"] = (
+            json.dumps(signing_key) if signing_key else ""
+        )
     for key, fixed in FIXED.items():
         if env.get(key, fixed) != fixed:
             raise ValueError("Production setting mismatch: " + key)
@@ -66,16 +72,25 @@ def build(target, env):
     target.mkdir(mode=0o700)  # no overwrite or reuse of an attempt
     bundle = target / identity
     bundle.mkdir(mode=0o700)
-    for name in ("compose.yml", "release.py", "app.json"):
+    sources = (
+        "compose.yml",
+        "release.py",
+        "workers/__init__.py",
+        "workers/feedback_worker.py",
+        "app.json",
+    )
+    (bundle / "workers").mkdir(mode=0o700)
+    for name in sources:
         shutil.copyfile(Path(__file__).parent / name, bundle / name)
     (bundle / ".backend.env").write_text(
         "".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8", newline="\n"
     )
     (bundle / "release.json").write_text(json.dumps(release), encoding="utf-8")
     manifest = {}
-    for path in bundle.iterdir():
+    for name in (*sources, ".backend.env", "release.json"):
+        path = bundle / name
         path.chmod(0o600)
-        manifest[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        manifest[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (bundle / "manifest.json").chmod(0o600)
     return identity
@@ -86,6 +101,8 @@ REPOSITORY = "VanillaIceCube/infrastructure"
 SOURCE = "deploy"
 FILES = {
     "deploy/production/release.py": "release.py",
+    "deploy/production/workers/__init__.py": "workers/__init__.py",
+    "deploy/production/workers/feedback_worker.py": "workers/feedback_worker.py",
     "deploy/production/build_bundle.py": "build_bundle.py",
     **{
         f"deploy/tests/{name}": f"tests/{name}"
@@ -97,45 +114,64 @@ FILES = {
             "integration/test_launch_docker.py",
             "integration/test_preflight.py",
             "integration/test_production.py",
+            "integration/test_feedback_worker.py",
         )
     },
 }
 
 
 def render_workflow(template, config):
+    before, evidence = template.split("__BEGIN_DEPLOYMENT_EVIDENCE__\n")
+    evidence, after = evidence.split("__END_DEPLOYMENT_EVIDENCE__\n")
+    if not config["workflow"].get("deployment_records", False):
+        evidence = ""
     extras = "".join(
         f"          {key}: {value}\n"
         for key, value in config["workflow"]["extra_env"].items()
     )
-    return template.replace("__APP__", config["app"]).replace("__EXTRA_ENV__\n", extras)
+    return (
+        (before + evidence + after)
+        .replace("__APP__", config["app"])
+        .replace("__EXTRA_ENV__\n", extras)
+    )
+
+
+def download(url):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        data = response.read(1024 * 1024 + 1)
+    if len(data) > 1024 * 1024:
+        raise ValueError("Shared source exceeds the download limit: " + url)
+    return data
+
+
+def main_commit():
+    # Resolve once so a merge during the check cannot mix two releases.
+    url = f"https://api.github.com/repos/{REPOSITORY}/git/ref/heads/main"
+    ref = json.loads(download(url))
+    commit = ref["object"]["sha"]
+    if ref["ref"] != "refs/heads/main" or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Invalid Infrastructure main revision")
+    return commit
 
 
 def check_parity(root, source_root=None, sync=False):
     config = json.loads(
         (root / "deploy/production/app.json").read_text(encoding="utf-8")
     )
-    pin = config["shared_source"]
     if config["contract_version"] != 1:
         raise ValueError("Unsupported release contract version")
-    if pin["repository"] != REPOSITORY or not re.fullmatch(
-        r"[0-9a-f]{40}", pin["commit"]
-    ):
-        raise ValueError(
-            "Shared source requires the canonical repository and full commit SHA"
-        )
 
     if sync and (root / "deploy").resolve() != root.resolve() / "deploy":
         raise ValueError("Release source directory must not be a symlink")
+
+    commit = main_commit() if source_root is None else None
 
     def read_source(name):
         if source_root is not None:
             data = (source_root / SOURCE / name).read_bytes()
         else:
-            url = f"https://raw.githubusercontent.com/{REPOSITORY}/{pin['commit']}/{SOURCE}/{name}"
-            with urllib.request.urlopen(url, timeout=30) as response:
-                data = response.read(1024 * 1024 + 1)
-            if len(data) > 1024 * 1024:
-                raise ValueError("Shared source exceeds the download limit: " + name)
+            url = f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/{SOURCE}/{name}"
+            data = download(url)
         return data.replace(b"\r\n", b"\n")
 
     # Read every source before writing so a failed download leaves the checkout intact.
@@ -155,7 +191,7 @@ def check_parity(root, source_root=None, sync=False):
             path.write_bytes(contents)
         elif path.read_bytes().replace(b"\r\n", b"\n") != contents:
             raise ValueError("Shared release drift: " + name)
-    return pin["commit"]
+    return commit
 
 
 def main(argv=None):
@@ -166,7 +202,7 @@ def main(argv=None):
     parser.add_argument(
         "--check-parity",
         action="store_true",
-        help="Verify pinned common code, tests and workflow",
+        help="Verify shared code, tests and workflow against Infrastructure main",
     )
     parser.add_argument(
         "--source-root",
@@ -185,20 +221,21 @@ def main(argv=None):
         commit = check_parity(
             Path(__file__).resolve().parents[2], args.source_root, args.sync
         )
-        if args.source_root is not None:
-            print(
-                "Local shared release source matches; remote pin "
-                + commit
-                + " was not verified"
-            )
+        if commit is None:
+            print(f"Shared release files match the local source at {args.source_root}")
         else:
-            print("Shared release source, tests and workflow match " + commit)
+            print(f"Shared release files match {REPOSITORY} main at {commit}")
     else:
         if args.target is None or args.sync or args.source_root is not None:
             parser.error(
                 "Provide a bundle target, or use --check-parity with verification options"
             )
-        print(build(args.target, os.environ))
+        identity = build(args.target, os.environ)
+        if output := os.getenv("GITHUB_OUTPUT"):
+            with open(output, "a", encoding="utf-8") as stream:
+                stream.write(f"release_id={identity}\n")
+        else:
+            print(identity)
 
 
 if __name__ == "__main__":

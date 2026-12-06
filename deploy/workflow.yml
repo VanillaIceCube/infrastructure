@@ -11,9 +11,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-deploy:
-    if: github.ref == 'refs/heads/env-prod'
+    if: github.ref == 'refs/heads/env-prod' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Verify shared release standard
@@ -81,12 +83,27 @@ jobs:
           DJANGO_EMAIL_TIMEOUT: ${{ vars.DJANGO_EMAIL_TIMEOUT }}
           DJANGO_DEFAULT_FROM_EMAIL: ${{ vars.DJANGO_DEFAULT_FROM_EMAIL }}
 __EXTRA_ENV__
-        shell: node {0}
+          DJANGO_FEEDBACK_PUBLIC_ENABLED: ${{ vars.DJANGO_FEEDBACK_PUBLIC_ENABLED }}
+          DJANGO_FEEDBACK_APP_VERSION: ${{ vars.DJANGO_FEEDBACK_APP_VERSION || github.sha }}
+          CLERK_KENT_APP_ID: ${{ vars.CLERK_KENT_APP_ID }}
+          CLERK_KENT_PRIVATE_KEY: ${{ (vars.DJANGO_FEEDBACK_PUBLIC_ENABLED == '1' || vars.FEEDBACK_TRIAGE_ENABLED == '1') && secrets.CLERK_KENT_PRIVATE_KEY || '' }}
+          FEEDBACK_TRIAGE_ENABLED: ${{ vars.FEEDBACK_TRIAGE_ENABLED }}
+          FEEDBACK_TRIAGE_MODEL: ${{ vars.FEEDBACK_TRIAGE_MODEL }}
+          FEEDBACK_SEARCH_REPOS: ${{ vars.FEEDBACK_SEARCH_REPOS }}
+          CLERK_KENT_OPENAI_API_KEY: ${{ vars.FEEDBACK_TRIAGE_ENABLED == '1' && secrets.CLERK_KENT_OPENAI_API_KEY || '' }}
+        shell: bash
         run: |
-          process.umask(0o077);
-          const id = require('node:child_process').execFileSync('python3', ['deploy/production/build_bundle.py', 'release_bundle'],
-            { encoding: 'utf8' }).trimEnd();
-          require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT, 'release_id=' + id + '\n');
+          umask 077
+          exec python3 deploy/production/build_bundle.py release_bundle
+__BEGIN_DEPLOYMENT_EVIDENCE__
+      - name: Upload release image evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
+        with:
+          name: release-images-${{ github.run_attempt }}
+          path: release_bundle/${{ steps.bundle.outputs.release_id }}/release.json
+          if-no-files-found: error
+__END_DEPLOYMENT_EVIDENCE__
       - name: Reserve private incoming directory
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
         env:
@@ -97,7 +114,7 @@ __EXTRA_ENV__
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
-          port: ${{ vars.DEPLOY_PORT || '22' }}
+          port: ${{ env.DEPLOY_PORT }}
           envs: DEPLOY_PATH,RELEASE_ID
           script: |
             set -eu
@@ -114,7 +131,7 @@ __EXTRA_ENV__
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
-          port: ${{ vars.DEPLOY_PORT || '22' }}
+          port: ${{ env.DEPLOY_PORT }}
           source: release_bundle/*
           target: ${{ vars.DEPLOY_PATH }}/incoming/${{ steps.bundle.outputs.release_id }}
           strip_components: 2
@@ -128,10 +145,12 @@ __EXTRA_ENV__
           username: ${{ vars.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
-          port: ${{ vars.DEPLOY_PORT || '22' }}
+          port: ${{ env.DEPLOY_PORT }}
           envs: DEPLOY_PATH,RELEASE_ID
           command_timeout: 15m
           script: |
             set -eu
-            python3 "$DEPLOY_PATH/incoming/$RELEASE_ID/release.py" \
-              --root "$DEPLOY_PATH" --bundle "$DEPLOY_PATH/incoming/$RELEASE_ID"
+            bundle="$DEPLOY_PATH/incoming/$RELEASE_ID"
+            # Extracting as root can restore the runner's UID on the workers directory.
+            chown --no-dereference --reference="$bundle" "$bundle/workers"
+            python3 "$bundle/release.py" --root "$DEPLOY_PATH" --bundle "$bundle"

@@ -82,14 +82,13 @@ function checkLocalStaticRoutes() {
 
 function checkReleaseDocumentation(deployDirectory = "deploy") {
   const production = path.join(deployDirectory, "production");
-  const { shared_source } = JSON.parse(fs.readFileSync(path.join(production, "app.json"), "utf8"));
   // Older app branches keep the release instructions in a separate production guide.
   const nestedGuide = path.join(production, "README.md");
   const guidePath = fs.existsSync(nestedGuide) ? nestedGuide : path.join(deployDirectory, "README.md");
   const guide = fs.readFileSync(guidePath, "utf8");
-  const source = "https://github.com/" + shared_source.repository + "/blob/" + shared_source.commit;
-  if (!guide.includes("(" + source + "/deploy/README.md)")) {
-    throw new Error(`Link ${guidePath} to the Infrastructure release guide at the commit pinned in app.json`);
+  const source = "https://github.com/VanillaIceCube/infrastructure/blob/main/deploy/README.md";
+  if (!guide.includes("(" + source + ")")) {
+    throw new Error(`Link ${guidePath} to the Infrastructure release guide on main`);
   }
 }
 

@@ -1,9 +1,5 @@
 {
   "contract_version": 1,
-  "shared_source": {
-    "repository": "VanillaIceCube/infrastructure",
-    "commit": "aa3e5a03f67ed0e65b137ad45cfee62f83ebe738"
-  },
   "app": "release-fixture",
   "domain": "app.example.com",
   "services": {
@@ -96,6 +92,7 @@
     ]
   },
   "workflow": {
-    "extra_env": {}
+    "extra_env": {},
+    "deployment_records": true
   }
 }

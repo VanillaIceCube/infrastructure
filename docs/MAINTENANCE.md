@@ -30,6 +30,8 @@ Inside a shared job, `job.workflow_sha` selects the revision containing its scri
 
 ### Migration and rollback
 
+The four external `triage-project.yml` callers use `VanillaIceCube/infrastructure/.github/workflows/triage-project.yml@main` and pass `JUDEVERSE_PROJECT_TOKEN`. This workflow also handles Infrastructure’s own issue events. It checks out its resolved Infrastructure commit and runs the local `judeverse-project` action.
+
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
 
 CodeQL runs the full Actions query suite. Before upload, it filters only `actions/unpinned-tag` findings for the two internal reusable workflow providers at `@main`. Keep `security-events: write` on each caller’s scan job and the shared analyzer jobs that upload results.
@@ -42,7 +44,7 @@ Merge the provider change before switching callers. Preserve required check name
 
 Use the architecture guide for action and script filenames, test placement, and fixtures. Keep the caller's credential boundary visible in the workflow. [GitHub automation layout](ARCHITECTURE.md#github-automation)
 
-- **Enforcement** runs in the PR test gate when GitHub automation changes. [validate-workflows.js](../.github/scripts/validate-workflows.js) checks layout, local action reachability, workflow script references, pins and explicit permissions. Proposed write permissions are compared with the same workflow and job in the trusted base commit. The gateway workflow delegates host operations to Infrastructure’s gateway transport.
+- **Enforcement** runs in the PR test gate when GitHub automation changes. [validate-workflows.js](../.github/scripts/validate-workflows.js) checks layout, local action reachability, workflow script references, pins and explicit permissions. Proposed write permissions are compared with the same workflow and job in the trusted base commit. On first adoption, the audit allows `deployments: write` on the reporting job in Infrastructure and its three designated app callers. The gateway workflow delegates host operations to Infrastructure’s gateway transport.
 
 ### Main branch required checks
 

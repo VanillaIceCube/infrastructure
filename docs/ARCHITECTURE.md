@@ -4,6 +4,8 @@
 
 Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine used by FullStackTemplate, Notoli and MacroMapper, and the CI gates those repositories call. Each application owns its services, data, credentials, production Compose file and readiness policy. AgentHub owns the AI reviewers and the workflows that turn security alerts into issues.
 
+Each repository owns its `triage-project.yml` issue triggers and project credential. Infrastructure’s reusable workflow runs the `judeverse-project` composite action from the same commit to add the triggering issue to the shared board. [Project intake setup](SETUP.md#judeverse-project-intake)
+
 <a id="repository-root"></a>
 
 ## 📁 Repository root
@@ -37,19 +39,21 @@ For a new routed app, update its vhost, the Compose attachment, the network chec
 
 | Location | Where to make a change |
 | --- | --- |
-| [deploy/](../deploy/README.md) | Change bundle construction, parity checks and consumer-file mappings in `build_bundle.py`. Change locking, backup, migration, service startup and readiness in `release.py`. Change the template for **application** deployment in `workflow.yml`. Infrastructure’s own gateway workflow is `.github/workflows/ci-deploy.yml`. |
-| [deploy/tests/](../deploy/tests/) | Keep the shared Python `unittest` suite here. Add `test_*.py` modules under `unit/` or `integration/` and retain their `__init__.py` package markers for discovery. Register each new shared module or suite in `build_bundle.py`’s `FILES` mapping so the consumer receives it. |
+| [deploy/](../deploy/README.md) | Change bundle construction, parity checks and consumer-file mappings in `build_bundle.py`. Change locking, backup, migration, service startup and readiness in `release.py`. Host service setup lives in [deploy/workers/](../deploy/workers/). Its `feedback_worker.py` prepares, starts and stops the Django feedback worker during releases. Change the template for **application** deployment in `workflow.yml`. Infrastructure’s own gateway workflow is `.github/workflows/ci-deploy.yml`. |
+| [deploy/tests/](../deploy/tests/) | Keep the shared Python `unittest` suite here. Add `test_*.py` modules under `unit/` or `integration/` and retain their `__init__.py` package markers for discovery. Register tests distributed to consumers under `FILES` in `build_bundle.py`. |
 | [deploy/tests/unit/](../deploy/tests/unit/test_guards.py) | Extend `test_guards.py` for isolated release rules such as accepted port bindings, readiness responses and failure messages. |
 | [deploy/tests/integration/](../deploy/tests/integration/) | Use `test_contract.py` for consumer parity or packaging contracts, `test_preflight.py` for host topology, `test_production.py` for bundle and launcher behavior, and `test_launch_docker.py` for backups, retries and failures with real disposable containers. |
 | [deploy/tests/fixtures/](../deploy/tests/fixtures/) | Edit `app.json` and `compose.yml` here when the test consumer needs new policy or services. Its example configuration is copied into a temporary app’s `deploy/production/` before the suite runs. |
 
-Consumers pin the canonical Infrastructure commit in `deploy/production/app.json` under `shared_source.commit`. The builder syncs shared Python files and tests and renders the app’s `.github/workflows/ci-deploy.yml`. Check a common change against the fixture and each affected consumer’s own policy. A release uses image digests and a private backup before migration. Failed post-start readiness takes that app’s services offline while the gateway and other apps continue serving. [Consumer update and verification steps](../deploy/README.md)
+Each remote parity check resolves Infrastructure's `main` once and verifies all shared files against that commit. The builder syncs shared Python files and tests and renders the app’s `.github/workflows/ci-deploy.yml`. Check a common change against the fixture and each affected consumer’s own policy. A release uses image digests and a private backup before migration. Failed post-start readiness takes that app’s services offline while the gateway and other apps continue serving. [Consumer update and verification steps](../deploy/README.md)
 
 <a id="github-automation"></a>
 
 ## ⚙️ GitHub automation
 
 Write standalone programs, action implementations and tests under `.github/` in JavaScript (`.js`). YAML declares workflows, permissions, step order and short runner commands. Markdown documents contracts, JSON stores package metadata and fixtures, and `dependabot.yml` configures updates. The gateway and application release programs invoked by CI live in their Python directories above. [GitHub setup](SETUP.md)
+
+Each app owns its deployment reporting triggers in `.github/workflows/ci-record-deployment.yml`. The caller invokes [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml) and [reporter](../.github/scripts/record-deployment.js), which record completed Actions attempts in the calling repository.
 
 | Location | Where to make a change |
 | --- | --- |
