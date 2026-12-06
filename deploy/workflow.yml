@@ -141,5 +141,7 @@ __EXTRA_ENV__
           command_timeout: 15m
           script: |
             set -eu
-            python3 "$DEPLOY_PATH/incoming/$RELEASE_ID/release.py" \
-              --root "$DEPLOY_PATH" --bundle "$DEPLOY_PATH/incoming/$RELEASE_ID"
+            bundle="$DEPLOY_PATH/incoming/$RELEASE_ID"
+            # Extracting as root can restore the runner's UID on the workers directory.
+            chown --no-dereference --reference="$bundle" "$bundle/workers"
+            python3 "$bundle/release.py" --root "$DEPLOY_PATH" --bundle "$bundle"

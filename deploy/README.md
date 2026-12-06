@@ -16,7 +16,7 @@ The deployment identity owns the app root and its `incoming/` directory (0700) a
 
 ## 🚀 Launch
 
-1. The app workflow verifies shared files against Infrastructure's `main`, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt.
+1. The app workflow verifies shared files against Infrastructure's `main`, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt. Before launch, the workflow gives the extracted `workers/` directory the same owner and group as the reserved release directory.
 2. The launcher acquires a shared host maintenance lock and the app’s exclusive deployment lock. It checks the bundle, existing database, trusted gateway and external route networks before pulling the exact image digests.
 3. It prepares the enabled host worker, stops any previous worker, and stops this app’s frontend and backend. It verifies the SQLite backup and saves the existing containers before migrating.
 4. The new backend image runs `manage.py check --deploy` and `migrate --noinput`. Compose then starts both services and the launcher checks their port bindings, networks, direct backend response and public routes.

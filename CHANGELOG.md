@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Deployments now restore the host account’s ownership of the uploaded worker directory before validating the release.
 - The Python release builder now packages Clerk Kent’s signing key directly. Only the release ID goes to the workflow output.
 - Releases check for missing Clerk Kent credentials before stopping the app. The feedback worker can finish queued reports while public posting is paused.
 

@@ -21,6 +21,21 @@ ROOT = Path(builder.__file__).resolve().parents[2]
 
 
 class ContractTests(unittest.TestCase):
+    def test_upload_restores_worker_directory_owner_before_launch(self):
+        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+            encoding="utf-8"
+        )
+        activation = workflow.split("      - name: Activate only ", 1)[1]
+        before_launch, launcher, _ = activation.partition(
+            'python3 "$bundle/release.py"'
+        )
+        self.assertTrue(launcher)
+        self.assertIn('bundle="$DEPLOY_PATH/incoming/$RELEASE_ID"', before_launch)
+        self.assertIn(
+            'chown --no-dereference --reference="$bundle" "$bundle/workers"',
+            before_launch,
+        )
+
     def test_signing_key_is_scoped_to_the_bundle_step(self):
         workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
             encoding="utf-8"
