@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-05
+
+### Fixed
+
+- Releases check for missing Clerk Kent credentials before stopping the app. The feedback worker can finish queued reports while public posting is paused.
+
+### Changed
+
+- Application release checks now resolve Infrastructure's `main` once per run. Apps can synchronize shared changes without editing a commit in each manifest. [Consumer updates](deploy/README.md#update-the-source-and-its-consumers)
+- Application releases can supervise a Django feedback worker on the host. The launcher backs up and adopts existing SQLite databases, shares their journals with the web app, and starts the worker after readiness passes. [Worker setup](deploy/workers/)
+- Application deploys use a single SSH port for reservation, upload, and activation. The shared workflow defaults to port 22 and accepts the existing repository override.
+
 ## 2026-12-04
 
 ### Added

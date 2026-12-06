@@ -60,6 +60,16 @@ class ContractTests(unittest.TestCase):
                 check=True,
             )
             self.assertIn("--bundle", result.stdout)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    "from workers.feedback_worker import HostWorker",
+                ],
+                cwd=bundle,
+                check=True,
+            )
             self.assertNotIn("rollback", result.stdout)
             self.assertNotIn("shared-source", manifest)
 
@@ -77,7 +87,9 @@ class ContractTests(unittest.TestCase):
                 allowed,
                 {"notoli_backend_private", "notoli_default", "macromapper-ingress"},
             )
-        self.assertEqual(release.DB_TARGET, "/backend/db.sqlite3")
+        self.assertEqual(release.DB_TARGET, builder.FIXED["DJANGO_SQLITE_PATH"])
+        if release.SHARED_DATABASE:
+            self.assertEqual(release.DB_TARGET, "/data/db.sqlite3")
         self.assertEqual(release.DB_FILE, "db.sqlite3")
         if release.APP == "notoli":
             self.assertEqual(
@@ -234,7 +246,7 @@ class ContractTests(unittest.TestCase):
         (source / "workflow.yml").write_bytes(workflow)
         return root, source_root
 
-    def test_parity_uses_embedded_pin_and_offline_sync_restores_drift(self):
+    def test_offline_sync_restores_drift_without_fetching_main(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
             unrelated = root / "deploy/local-helper.py"
@@ -244,10 +256,7 @@ class ContractTests(unittest.TestCase):
                 "urlopen",
                 side_effect=AssertionError("Offline check fetched source"),
             ):
-                self.assertEqual(
-                    builder.check_parity(root, source_root),
-                    builder.CONFIG["shared_source"]["commit"],
-                )
+                self.assertIsNone(builder.check_parity(root, source_root))
                 (root / "deploy/production/release.py").write_text(
                     "drift", encoding="utf-8"
                 )
@@ -274,32 +283,17 @@ class ContractTests(unittest.TestCase):
                 builder.check_parity(root, source_root, sync=True)
             self.assertEqual(target.read_text(encoding="utf-8"), "consumer drift")
 
-    def test_parity_rejects_invalid_embedded_source_before_fetching(self):
+    def test_parity_rejects_unknown_contract_before_fetching(self):
         with tempfile.TemporaryDirectory() as directory:
             root, _ = self.parity_fixture(directory)
             path = root / "deploy/production/app.json"
             config = json.loads(path.read_text(encoding="utf-8"))
-            for change, reason in (
-                ({"contract_version": 2}, "Unsupported release contract"),
-                (
-                    {"shared_source": {"repository": "other/repo", "commit": "a" * 40}},
-                    "canonical repository",
-                ),
-                (
-                    {
-                        "shared_source": {
-                            "repository": builder.REPOSITORY,
-                            "commit": "main",
-                        }
-                    },
-                    "full commit SHA",
-                ),
-            ):
-                path.write_text(json.dumps({**config, **change}), encoding="utf-8")
-                with patch.object(builder.urllib.request, "urlopen") as fetch:
-                    with self.assertRaisesRegex(ValueError, reason):
-                        builder.check_parity(root)
-                    fetch.assert_not_called()
+            config["contract_version"] = 2
+            path.write_text(json.dumps(config), encoding="utf-8")
+            with patch.object(builder.urllib.request, "urlopen") as fetch:
+                with self.assertRaisesRegex(ValueError, "Unsupported release contract"):
+                    builder.check_parity(root)
+                fetch.assert_not_called()
 
     def test_failed_shared_download_never_partially_syncs_consumer(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -324,15 +318,21 @@ class ContractTests(unittest.TestCase):
                 source.write_bytes(canonical)
                 builder.check_parity(root, source_root)
 
-    def test_remote_parity_fetches_the_immutable_pin_and_fails_closed(self):
+    def test_remote_parity_resolves_main_once_per_run_and_detects_drift(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
-            pin = builder.CONFIG["shared_source"]
-            prefix = f"https://raw.githubusercontent.com/{builder.REPOSITORY}/{pin['commit']}/{builder.SOURCE}/"
+            main_url = "https://api.github.com/repos/VanillaIceCube/infrastructure/git/ref/heads/main"
+            commit = "a" * 40
+            resolutions = []
 
             def response(url, timeout):
-                self.assertTrue(url.startswith(prefix))
                 self.assertEqual(timeout, 30)
+                if url == main_url:
+                    resolutions.append(commit)
+                    ref = {"ref": "refs/heads/main", "object": {"sha": commit}}
+                    return BytesIO(json.dumps(ref).encode())
+                prefix = f"https://raw.githubusercontent.com/{builder.REPOSITORY}/{commit}/{builder.SOURCE}/"
+                self.assertTrue(url.startswith(prefix))
 
                 return BytesIO(
                     (
@@ -341,10 +341,28 @@ class ContractTests(unittest.TestCase):
                 )
 
             with patch.object(builder.urllib.request, "urlopen", side_effect=response):
-                self.assertEqual(builder.check_parity(root), pin["commit"])
+                self.assertEqual(builder.check_parity(root), commit)
+                commit = "b" * 40
                 (source_root / builder.SOURCE / "release.py").write_bytes(b"changed")
                 with self.assertRaisesRegex(ValueError, "deploy/production/release.py"):
                     builder.check_parity(root)
+                self.assertEqual(resolutions, ["a" * 40, "b" * 40])
+
+    def test_remote_parity_rejects_invalid_main_and_failed_downloads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _ = self.parity_fixture(directory)
+            for branch, sha in (("other", "a" * 40), ("main", "bad")):
+                ref = {"ref": f"refs/heads/{branch}", "object": {"sha": sha}}
+                with (
+                    patch.object(
+                        builder.urllib.request,
+                        "urlopen",
+                        return_value=BytesIO(json.dumps(ref).encode()),
+                    ) as fetch,
+                    self.assertRaisesRegex(ValueError, "Invalid Infrastructure main"),
+                ):
+                    builder.check_parity(root)
+                fetch.assert_called_once()
             with (
                 patch.object(
                     builder.urllib.request,

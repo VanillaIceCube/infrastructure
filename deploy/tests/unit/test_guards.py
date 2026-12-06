@@ -132,6 +132,7 @@ class CandidatePortTests(unittest.TestCase):
         ipv6 = {**ipv4, "host_ip": "::"}
         services = {release.BACKEND: {}, release.FRONTEND: {}}
         with (
+            patch.object(release, "SHARED_DATABASE", None),
             patch.dict(release.CONFIG, {"frontend_port_bindings": [[]]}),
             patch.object(
                 release,
@@ -139,7 +140,7 @@ class CandidatePortTests(unittest.TestCase):
                 side_effect=lambda *args: json.dumps({"services": services}),
             ),
         ):
-            release.validate_candidate_ports(Path("candidate"))
+            release.validate_candidate(Path("candidate"))
             for bindings in ([ipv4], [ipv6], [ipv4, ipv6]):
                 services[release.FRONTEND]["ports"] = bindings
                 with (
@@ -148,13 +149,13 @@ class CandidatePortTests(unittest.TestCase):
                         release.ReleaseError, "Frontend published-port boundary changed"
                     ),
                 ):
-                    release.validate_candidate_ports(Path("candidate"))
+                    release.validate_candidate(Path("candidate"))
             services[release.FRONTEND] = {"network_mode": "host"}
             with self.assertRaisesRegex(release.ReleaseError, "Host networking"):
-                release.validate_candidate_ports(Path("candidate"))
+                release.validate_candidate(Path("candidate"))
             services[release.FRONTEND] = {}
             services[release.BACKEND]["ports"] = [ipv4]
             with self.assertRaisesRegex(
                 release.ReleaseError, "Backend unexpectedly publishes"
             ):
-                release.validate_candidate_ports(Path("candidate"))
+                release.validate_candidate(Path("candidate"))
