@@ -48,6 +48,8 @@ Publish Infrastructure's reusable `triage-project.yml` workflow and its `judever
 
 To verify intake after rollout, open an issue in each repository and locate its card on the [Detailed Kanban](https://github.com/users/VanillaIceCube/projects/14/views/2). Close and reopen one issue and compare its project item ID and status immediately before and after intake, accounting for the board's own status automations.
 
+For a new shared parent created by Clerk Kent, the same workflow verifies the native Backlog status and the project lane using the existing project token. Reruns preserve an existing project lane and report a mismatch when it differs from the native Backlog status.
+
 ### CI and release settings
 
 Infrastructure owns the shared gateway, release tooling and reusable CI gates. Enable advanced CodeQL, the dependency graph, Dependabot alerts and security updates, and available secret scanning and push protection. RoboCop uses this repo's native issue fields. [Pipeline and workflow contracts](WORKFLOWS.md) · [Ticket fields](TICKETS.md)

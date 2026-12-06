@@ -117,7 +117,8 @@ test("write permission is scoped to the same workflow and job", () => {
 
 test("new deployment write access is confined to Infrastructure and its reporting callers", () => {
   const file = ".github/workflows/ci-record-deployment.yml";
-  const provider = fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8");
+  const production = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8"));
+  const provider = YAML.stringify({ ...production, on: { workflow_call: null } });
   const caller = {
     on: { workflow_run: { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
     permissions: {},
@@ -131,6 +132,8 @@ test("new deployment write access is confined to Infrastructure and its reportin
       filename, null, "VanillaIceCube/" + repo);
   }
   assert.deepEqual(compare(provider, "infrastructure"), []);
+  assert.deepEqual(changedGrants(provider, YAML.stringify(production), file, null, "VanillaIceCube/infrastructure"), []);
+  assert.match(compare(production, "infrastructure").join("\n"), /requests deployments: write outside the trusted base grant/);
   for (const repo of ["fullstack-template", "macromapper", "notoli"]) {
     assert.deepEqual(compare(caller, repo), []);
   }
