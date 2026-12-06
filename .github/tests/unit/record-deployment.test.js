@@ -331,6 +331,8 @@ test("the owner can record a verified gateway rollback at the restored commit", 
 test("the reusable workflow checks out its own revision and runs the GitHub reporter", () => {
   const workflow = fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8");
   assert.match(workflow, /workflow_call:/);
+  assert.match(workflow, /workflows: \[Deploy gateway\]\s+branches: \[env-prod\]\s+types: \[completed\]/);
+  assert.match(workflow, /workflow_dispatch:\s+inputs:\s+restored_revision:/);
   assert.match(workflow, /repository: \$\{\{ job\.workflow_repository \}\}/);
   assert.match(workflow, /ref: \$\{\{ job\.workflow_sha \}\}/);
   assert.match(workflow, /run: node \.github\/scripts\/record-deployment\.js/);

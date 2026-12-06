@@ -69,7 +69,7 @@ flowchart TD
     complete --> report["Record production deployment"]
 ```
 
-The [reporter](../.github/workflows/ci-record-gateway-deployment.yml) records completed attempts that passed gateway authorization. For manual rollback reporting, verify the restored revision, running image and readiness, then dispatch the reporter on `main`. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
+The [reporter](../.github/workflows/ci-record-deployment.yml) records completed attempts that passed gateway authorization. For manual rollback reporting, verify the restored revision, running image and readiness, then dispatch the reporter on `main`. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
 
 <a id="scheduled-runs"></a>
 

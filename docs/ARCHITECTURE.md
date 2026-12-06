@@ -55,7 +55,7 @@ Write standalone programs, action implementations and tests under `.github/` in 
 
 Each app owns its deployment reporting triggers in `.github/workflows/ci-record-deployment.yml`. The caller invokes [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml) and [reporter](../.github/scripts/record-deployment.js), which record completed Actions attempts in the calling repository.
 
-The [gateway reporting caller](../.github/workflows/ci-record-gateway-deployment.yml) uses the same workflow. It records authorized gateway attempts in Infrastructure using the host's verified Nginx digest and readiness results. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
+In Infrastructure, the reusable workflow also listens for completed gateway attempts and accepts owner-verified rollback reports. It records the host's verified Nginx digest and readiness results. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
 
 | Location | Where to make a change |
 | --- | --- |
