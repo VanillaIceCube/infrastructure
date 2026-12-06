@@ -12,6 +12,10 @@ All notable changes to this project are documented in this file.
 
 - Shared production deploys require the repository owner to start the run and trigger any retry, even when deployment reporting is disabled.
 
+### Changed
+
+- JudeVerse project intake verifies Backlog when Clerk Kent creates a shared feedback parent. Existing issue and project lanes are preserved on reruns.
+
 ## 2026-12-05
 
 ### Added
