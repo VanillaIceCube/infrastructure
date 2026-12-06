@@ -36,16 +36,13 @@ class HostWorker:
         ):
             raise WorkerSetupError("Enable login linger for the deployment identity")
         self.systemctl("show", "--property=Version", "--value")
-        for key in (
-            "DJANGO_FEEDBACK_REPOSITORY",
-            "CLERK_KENT_APP_ID",
-            "CLERK_KENT_PRIVATE_KEY_JSON",
-            "CLERK_KENT_OPENAI_API_KEY",
-        ):
-            if not environment.get(key):
-                raise WorkerSetupError("Missing feedback worker setting: " + key)
 
         backend = bundle / "worker"
+        self._install_backend(backend, image)
+        self._configure_backend(backend, database, environment)
+        self._install_service(bundle, database)
+
+    def _install_backend(self, backend, image):
         backend.mkdir(mode=0o700)
         # Copy only runtime source and the reviewed installer from the pinned image.
         # This container is never started. The venv is built for the host's Python.
@@ -83,7 +80,8 @@ class HostWorker:
                 "--no-dev",
             ]
         )
-        # Compose's raw format differs from systemd's quoted EnvironmentFile format.
+
+    def _configure_backend(self, backend, database, environment):
         values = {
             k: v
             for k, v in environment.items()
@@ -102,6 +100,7 @@ class HostWorker:
             ],
             env={**os.environ, **values},
         )
+        # Compose reads raw values but systemd expects quoted values in EnvironmentFile.
         with (backend / "worker.env").open(
             "x", encoding="utf-8", newline="\n"
         ) as stream:
@@ -110,6 +109,7 @@ class HostWorker:
                 stream.write(f'{key}="{escaped}"\n')
         (backend / "worker.env").chmod(0o600)
 
+    def _install_service(self, bundle, database):
         python = self.active / ".venv/bin/python"
         content = f"""[Unit]
 Description=Django feedback worker for {self.unit.stem}

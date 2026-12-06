@@ -614,10 +614,37 @@ def migrate(bundle, image, database):
     docker("rm", name)
 
 
+def worker_environment(bundle):
+    """Validate public posting and return the environment only for an enabled worker."""
+    with (bundle / ".backend.env").open(encoding="utf-8") as stream:
+        environment = dict(line.rstrip("\n").split("=", 1) for line in stream)
+    publishing = environment.get("DJANGO_FEEDBACK_PUBLIC_ENABLED") == "1"
+    triage = environment.get("FEEDBACK_TRIAGE_ENABLED") == "1"
+    if not publishing and not triage:
+        return None
+
+    for key in ("DJANGO_FEEDBACK_REPOSITORY", "CLERK_KENT_APP_ID"):
+        if not environment.get(key, "").strip():
+            raise ReleaseError("Missing feedback setting: " + key)
+    # Actions encodes a missing multiline secret as the JSON string "".
+    try:
+        private_key = json.loads(environment.get("CLERK_KENT_PRIVATE_KEY_JSON", ""))
+    except ValueError:
+        raise ReleaseError("Invalid CLERK_KENT_PRIVATE_KEY_JSON") from None
+    if not isinstance(private_key, str) or not private_key.strip():
+        raise ReleaseError("Missing CLERK_KENT_PRIVATE_KEY")
+    if not triage:
+        return None
+    if not environment.get("CLERK_KENT_OPENAI_API_KEY", "").strip():
+        raise ReleaseError("Missing CLERK_KENT_OPENAI_API_KEY")
+    return environment
+
+
 def deploy(root, bundle):
     progress("Validating release bundle and host")
     private_dir(root / "incoming")
     release = validate_bundle(bundle)
+    worker_env = worker_environment(bundle)
     # Import the packaged worker only after checking its contents and checksum.
     if __package__:
         from .workers.feedback_worker import HostWorker, WorkerSetupError
@@ -635,17 +662,14 @@ def deploy(root, bundle):
     progress("Pulling pinned application images")
     compose(bundle, "pull", *SERVICES)
     worker = HostWorker(root, APP, run)
-    with (bundle / ".backend.env").open(encoding="utf-8") as stream:
-        environment = dict(line.rstrip("\n").split("=", 1) for line in stream)
-    enabled = environment.get("FEEDBACK_TRIAGE_ENABLED") == "1"
-    if enabled:
+    if worker_env:
         if not SHARED_DATABASE or not os.access(database, os.R_OK | os.W_OK):
             raise ReleaseError(
                 "The host worker requires a writable shared SQLite database"
             )
         progress("Preparing the host Django worker")
         try:
-            worker.prepare(bundle, release["backend"], volume / DB_FILE, environment)
+            worker.prepare(bundle, release["backend"], volume / DB_FILE, worker_env)
         except WorkerSetupError as error:
             raise ReleaseError(str(error)) from error
     worker.stop()
@@ -657,7 +681,7 @@ def deploy(root, bundle):
         check_host(root)
         progress("Checking backend and public readiness")
         readiness(bundle)
-        if enabled:
+        if worker_env:
             progress("Starting the host Django worker")
             worker.start(bundle)
     except Exception:

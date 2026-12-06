@@ -103,6 +103,31 @@ class HostWorkerTests(unittest.TestCase):
 
 
 class ReleaseWorkerTests(unittest.TestCase):
+    def test_publication_and_triage_check_only_the_credentials_they_need(self):
+        bundle = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        settings = bundle / ".backend.env"
+        settings.write_text("DJANGO_FEEDBACK_PUBLIC_ENABLED=0\n")
+        self.assertIsNone(release.worker_environment(bundle))
+        public = (
+            "DJANGO_FEEDBACK_PUBLIC_ENABLED=1\n"
+            "DJANGO_FEEDBACK_REPOSITORY=owner/app\n"
+            "CLERK_KENT_APP_ID=12\n"
+        )
+        for key in ('""', "null", "invalid-secret"):
+            with self.subTest(key=key):
+                settings.write_text(public + f"CLERK_KENT_PRIVATE_KEY_JSON={key}\n")
+                with self.assertRaisesRegex(
+                    release.ReleaseError, "CLERK_KENT_PRIVATE_KEY"
+                ) as error:
+                    release.worker_environment(bundle)
+                self.assertNotIn(key, str(error.exception))
+        settings.write_text(public + 'CLERK_KENT_PRIVATE_KEY_JSON="synthetic"\n')
+        self.assertIsNone(release.worker_environment(bundle))
+        with settings.open("a") as stream:
+            stream.write("FEEDBACK_TRIAGE_ENABLED=1\n")
+        with self.assertRaisesRegex(release.ReleaseError, "CLERK_KENT_OPENAI_API_KEY"):
+            release.worker_environment(bundle)
+
     def test_candidate_requires_the_same_writable_directory_as_the_host_worker(self):
         bundle = Path("/fixture/incoming/candidate")
         volume = {"type": "bind", "source": "/fixture/sqlite", "target": "/data"}
@@ -145,7 +170,13 @@ class ReleaseWorkerTests(unittest.TestCase):
                 bundle = root / "incoming" / "candidate"
                 bundle.mkdir(parents=True)
                 (root / release.DB_FILE).write_bytes(b"existing")
-                (bundle / ".backend.env").write_text("FEEDBACK_TRIAGE_ENABLED=1\n")
+                (bundle / ".backend.env").write_text(
+                    "FEEDBACK_TRIAGE_ENABLED=1\n"
+                    "DJANGO_FEEDBACK_REPOSITORY=owner/app\n"
+                    "CLERK_KENT_APP_ID=12\n"
+                    'CLERK_KENT_PRIVATE_KEY_JSON="synthetic"\n'
+                    "CLERK_KENT_OPENAI_API_KEY=synthetic\n"
+                )
                 calls = []
 
                 def record(name, calls=calls, failure=failure):
