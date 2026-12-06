@@ -60,6 +60,16 @@ class ContractTests(unittest.TestCase):
                 check=True,
             )
             self.assertIn("--bundle", result.stdout)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-c",
+                    "from workers.feedback_worker import HostWorker",
+                ],
+                cwd=bundle,
+                check=True,
+            )
             self.assertNotIn("rollback", result.stdout)
             self.assertNotIn("shared-source", manifest)
 
@@ -77,7 +87,9 @@ class ContractTests(unittest.TestCase):
                 allowed,
                 {"notoli_backend_private", "notoli_default", "macromapper-ingress"},
             )
-        self.assertEqual(release.DB_TARGET, "/backend/db.sqlite3")
+        self.assertEqual(release.DB_TARGET, builder.FIXED["DJANGO_SQLITE_PATH"])
+        if release.SHARED_DATABASE:
+            self.assertEqual(release.DB_TARGET, "/data/db.sqlite3")
         self.assertEqual(release.DB_FILE, "db.sqlite3")
         if release.APP == "notoli":
             self.assertEqual(

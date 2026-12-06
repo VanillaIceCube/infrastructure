@@ -18,9 +18,17 @@ The deployment identity owns the app root and its `incoming/` directory (0700) a
 
 1. The app workflow verifies the pinned source, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt.
 2. The launcher acquires a shared host maintenance lock and the app’s exclusive deployment lock. It checks the bundle, existing database, trusted gateway and external route networks before pulling the exact image digests.
-3. It stops this app's existing frontend and backend, checks the SQLite journals, and saves the database and containers together. Migration starts only after the complete backup is in place.
+3. It prepares the enabled host worker, stops any previous worker, and stops this app’s frontend and backend. It verifies the SQLite backup and saves the existing containers before migrating.
 4. The new backend image runs `manage.py check --deploy` and `migrate --noinput`. Compose then starts both services and the launcher checks their port bindings, networks, direct backend response and public routes.
-5. If startup or post-start host validation fails, or either health check still fails after retries, the launcher stops both services and fails the deployment. A public-route failure also takes this app offline. The shared gateway and other apps keep serving. The next launch requires a new attempt. The production services use `restart: unless-stopped` so a daemon restart respects that stop.
+5. Once the web readiness checks pass, the launcher starts the enabled feedback worker and verifies its systemd state. A startup or readiness failure disarms the worker and stops the app services. The shared gateway and other apps keep serving. The next launch requires a new attempt. The production containers use `restart: unless-stopped` so a daemon restart respects that stop.
+
+### Host feedback worker
+
+For apps with `database.directory` configured, the first release backs up the existing `db.sqlite3`, then moves it to `$DEPLOY_PATH/sqlite/db.sqlite3`. Both the container and the host use this directory, including SQLite’s WAL and rollback journals. An existing database at both locations requires operator reconciliation before release.
+
+Before setting `FEEDBACK_TRIAGE_ENABLED=1`, provision a systemd user manager for the deployment identity and enable lingering with `loginctl enable-linger DEPLOY_USER`. The deploy identity needs read/write access to the database. During preparation, the launcher uses the reviewed image’s backend source, uv binary and lockfile to create a host virtual environment. Provide compatible Linux, Python 3.12 or access to its uv download, and access to the locked packages or a populated uv cache. A failed preparation leaves the current services running.
+
+The user service is named `jude-<app>-feedback.service`. Check it as the deployment identity with `systemctl --user status jude-<app>-feedback.service`. It uses a private settings file and the active release’s Python. Keep the release directory targeted by `$DEPLOY_PATH/feedback-worker` while the unit is armed. The launcher disarms the service before backup so a host reboot during migration cannot start the old worker. Disabling triage in the next release also stops it.
 
 <a id="pre-migration-backup"></a>
 
@@ -34,9 +42,11 @@ Each deployment attempt keeps its own private `$DEPLOY_PATH/incoming/$RELEASE_ID
 | `backend.tar` and `frontend.tar` | A loadable Docker image for each existing app container, including its writable filesystem and configuration. |
 | `containers.json` | The corresponding Docker inspect records from before shutdown, including the original image IDs, mounts, environment and network settings. |
 
-Applications bind one SQLite file. A stopped writer can still hold committed data in a container-local WAL or rollback journal. If the launcher reports a journal, preserve that container and have the operator checkpoint it before retrying. Unexpected data mounts also block the backup because Docker excludes mounts from container snapshots.
+For an existing single-file bind, a stopped writer can still hold committed data in a container-local WAL or rollback journal. If the launcher reports a legacy journal, preserve that container and have the operator checkpoint it before retrying. For a directory bind, SQLite reads and recovers committed journal data through its backup API after the writers stop. Unexpected data mounts also block the backup because Docker excludes mounts from container snapshots.
 
 Keep these files private. Both the archives and the inventory can contain application credentials. Allow disk space for the database and both containers for each retained attempt. Include these directories in the host's backup retention policy and keep the last working set while a failed release is investigated.
+
+For a manual restore, disarm the worker by removing `$DEPLOY_PATH/feedback-worker.enabled`, stop its user service, and stop the app containers before touching SQLite. The saved container inventory identifies the database mount used by the previous release. A directory-based restore uses `sqlite/db.sqlite3`. A rollback across the initial conversion uses the previous single-file mount. Keep the failed database and its journals together in a separate private location, and verify the recovered database and web app before reactivating a worker for that version.
 
 For a manual recovery rehearsal, copy the database into a private test directory and use `docker image load --input backend.tar` and `docker image load --input frontend.tar` for the available archives. Their local tags are `<app>-backup-backend:<attempt>` and `<app>-backup-frontend:<attempt>`. Use the saved runtime settings with isolated networks and the copied database. A production restore is a separate operator action. Preserve the failed database and journals and account for writes accepted since the snapshot before replacing live data. The app can receive traffic while readiness runs.
 

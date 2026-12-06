@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -22,6 +23,9 @@ def values(database):
 
 class SQLiteLaunchTests(unittest.TestCase):
     def setUp(self):
+        # These regressions reproduce the existing single-file production deployment.
+        self.enterContext(patch.object(release, "SHARED_DATABASE", None))
+        self.enterContext(patch.object(release, "DB_TARGET", release.LEGACY_TARGET))
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
@@ -41,7 +45,7 @@ class SQLiteLaunchTests(unittest.TestCase):
         (self.root / "manage.py").write_text(
             "import os, sqlite3, sys\n"
             "if sys.argv[1] == 'migrate':\n"
-            "    db = sqlite3.connect('/backend/db.sqlite3')\n"
+            "    db = sqlite3.connect(os.getenv('DJANGO_SQLITE_PATH', '/backend/db.sqlite3'))\n"
             "    db.execute(\"insert into entries values ('migrated')\")\n"
             "    if os.getenv('FAIL') == '1': sys.exit(3)\n"
             "    db.commit()\n"
@@ -209,6 +213,73 @@ class SQLiteLaunchTests(unittest.TestCase):
                 "sqlite3.connect('/backend/db.sqlite3').execute('select value from entries').fetchone()[0])",
             )
             self.assertEqual(output.strip(), f"old {role} existing")
+
+    def test_shared_directory_adopts_legacy_file_and_preserves_committed_host_wal(self):
+        self.enterContext(patch.object(release, "SHARED_DATABASE", "sqlite"))
+        self.enterContext(patch.object(release, "DB_TARGET", "/data/db.sqlite3"))
+        writer = self.names["backend"]
+        self.cleanup_docker("rm", "-f", writer)
+        release.docker(
+            "run",
+            "-d",
+            "--name",
+            writer,
+            "--network",
+            "none",
+            "--label",
+            "com.docker.compose.project=" + self.project,
+            "--label",
+            "com.docker.compose.service=" + release.BACKEND,
+            "--mount",
+            f"type=bind,source={self.database},target={release.LEGACY_TARGET}",
+            self.image,
+            "sleep",
+            "600",
+        )
+
+        def migrate(name):
+            bundle = self.attempt(name)
+            (bundle / ".backend.env").write_text(
+                "DJANGO_SQLITE_PATH=/data/db.sqlite3\n"
+            )
+            release.migrate(bundle, self.image, release.current_database(self.root))
+            return values(bundle / "before-migration" / release.DB_FILE)
+
+        self.assertEqual(migrate("adopt"), [("existing",)])
+        shared = self.root / "sqlite" / release.DB_FILE
+        self.assertFalse(self.database.exists())
+        self.assertEqual(values(shared), [("existing",), ("migrated",)])
+        # The host writer exits without a checkpoint. A container on the same
+        # directory must see that commit before the next backup and migration.
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    "import sqlite3,os,sys; c=sqlite3.connect(sys.argv[1]); "
+                    "c.execute('pragma journal_mode=WAL'); c.execute(\"insert into entries values ('host')\"); "
+                    "c.commit(); os._exit(0)"
+                ),
+                str(shared),
+            ],
+            check=True,
+        )
+        self.assertTrue(shared.with_name(shared.name + "-wal").exists())
+        output = release.docker(
+            "run",
+            "--rm",
+            "--network",
+            "none",
+            "--mount",
+            f"type=bind,source={shared.parent},target=/data",
+            self.image,
+            "python",
+            "-c",
+            "import sqlite3; print(sqlite3.connect('/data/db.sqlite3').execute('select value from entries order by rowid desc limit 1').fetchone()[0])",
+        )
+        self.assertEqual(output.strip(), "host")
+        self.assertEqual(migrate("retry"), [("existing",), ("migrated",), ("host",)])
+        self.assertEqual(values(shared)[-1], ("migrated",))
 
     def test_invalid_database_aborts_before_migration_and_publishes_no_backup(self):
         self.database.write_bytes(b"not a SQLite database")

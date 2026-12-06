@@ -51,7 +51,7 @@ class PreflightTests(unittest.TestCase):
                     "HostConfig": {"PortBindings": {}},
                     "Mounts": [
                         {
-                            "Destination": release.DB_TARGET,
+                            "Destination": release.LEGACY_TARGET,
                             "Source": str(root / release.DB_FILE),
                         }
                     ],
