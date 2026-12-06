@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Application releases can supervise a Django feedback worker on the host. The launcher backs up and adopts existing SQLite databases, shares their journals with the web app, and starts the worker after readiness passes. [Worker setup](deploy/workers/)
 - Application deploys use a single SSH port for reservation, upload, and activation. The shared workflow defaults to port 22 and accepts the existing repository override.
 
 ## 2026-12-04

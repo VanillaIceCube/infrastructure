@@ -66,16 +66,25 @@ def build(target, env):
     target.mkdir(mode=0o700)  # no overwrite or reuse of an attempt
     bundle = target / identity
     bundle.mkdir(mode=0o700)
-    for name in ("compose.yml", "release.py", "app.json"):
+    sources = (
+        "compose.yml",
+        "release.py",
+        "workers/__init__.py",
+        "workers/feedback_worker.py",
+        "app.json",
+    )
+    (bundle / "workers").mkdir(mode=0o700)
+    for name in sources:
         shutil.copyfile(Path(__file__).parent / name, bundle / name)
     (bundle / ".backend.env").write_text(
         "".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8", newline="\n"
     )
     (bundle / "release.json").write_text(json.dumps(release), encoding="utf-8")
     manifest = {}
-    for path in bundle.iterdir():
+    for name in (*sources, ".backend.env", "release.json"):
+        path = bundle / name
         path.chmod(0o600)
-        manifest[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        manifest[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     (bundle / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     (bundle / "manifest.json").chmod(0o600)
     return identity
@@ -86,6 +95,8 @@ REPOSITORY = "VanillaIceCube/infrastructure"
 SOURCE = "deploy"
 FILES = {
     "deploy/production/release.py": "release.py",
+    "deploy/production/workers/__init__.py": "workers/__init__.py",
+    "deploy/production/workers/feedback_worker.py": "workers/feedback_worker.py",
     "deploy/production/build_bundle.py": "build_bundle.py",
     **{
         f"deploy/tests/{name}": f"tests/{name}"
@@ -97,6 +108,7 @@ FILES = {
             "integration/test_launch_docker.py",
             "integration/test_preflight.py",
             "integration/test_production.py",
+            "integration/test_feedback_worker.py",
         )
     },
 }

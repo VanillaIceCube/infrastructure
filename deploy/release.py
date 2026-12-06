@@ -5,7 +5,7 @@ from contextlib import closing, contextmanager
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import stat
@@ -29,8 +29,24 @@ READINESS_TIMEOUT = 90
 EGRESS = CONFIG["egress"]
 DB_FILE = CONFIG["database"]["filename"]
 DB_TARGET = CONFIG["database"]["target"]
+LEGACY_TARGET = "/backend/db.sqlite3"
+SHARED_DATABASE = CONFIG["database"].get("directory")
+if SHARED_DATABASE is not None and (
+    not re.fullmatch(r"[a-zA-Z0-9_-]+", SHARED_DATABASE)
+    or SHARED_DATABASE in {"incoming", "feedback-worker"}
+    or PurePosixPath(DB_TARGET).name != DB_FILE
+):
+    raise ValueError("Invalid shared SQLite directory or database target")
 LOCK_DIR = Path("/var/lib/jude-deploy-locks")
-PAYLOAD = {"compose.yml", ".backend.env", "release.py", "release.json", "app.json"}
+PAYLOAD = {
+    "compose.yml",
+    ".backend.env",
+    "release.py",
+    "workers/__init__.py",
+    "workers/feedback_worker.py",
+    "release.json",
+    "app.json",
+}
 RUN_ID = re.compile(r"[0-9a-f]{40}-[0-9]+-[0-9]+")
 DIGEST = re.compile(
     r"ghcr\.io/[a-z0-9-]+/" + APP + r"-(backend|frontend)@sha256:[0-9a-f]{64}"
@@ -66,10 +82,12 @@ def report_failure(error):
         pass
 
 
-def run(args, timeout=300):
+def run(args, timeout=300, *, env=None):
     # Never echo captured output: Compose, inspect and Django may include secrets.
     try:
-        result = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            args, capture_output=True, text=True, timeout=timeout, env=env, check=False
+        )
     except subprocess.TimeoutExpired as error:
         raise ReleaseError("Command timed out: " + args[0]) from error
     if result.returncode:
@@ -154,9 +172,10 @@ def validate_bundle(bundle):
     if not RUN_ID.fullmatch(bundle.name):
         raise ReleaseError("Invalid unique release identity")
     manifest = json.loads(regular(bundle / "manifest.json").read_text())
-    if set(manifest) != PAYLOAD or {p.name for p in bundle.iterdir()} != PAYLOAD | {
-        "manifest.json"
-    }:
+    workers = private_dir(bundle / "workers")
+    files = {p.name for p in bundle.iterdir() if p != workers}
+    files.update(p.relative_to(bundle).as_posix() for p in workers.iterdir())
+    if set(manifest) != PAYLOAD or files != PAYLOAD | {"manifest.json"}:
         raise ReleaseError("Unexpected or missing bundle files")
     for name, digest in manifest.items():
         path = regular(bundle / name)
@@ -213,7 +232,7 @@ def require_frontend_ports(ports, allowed):
         raise ReleaseError("Frontend published-port boundary changed")
 
 
-def validate_candidate_ports(candidate):
+def validate_candidate(candidate):
     services = json.loads(compose(candidate, "config", "--format", "json"))["services"]
     if any(service.get("network_mode") == "host" for service in services.values()):
         raise ReleaseError("Host networking bypasses the published-port policy")
@@ -228,6 +247,23 @@ def validate_candidate_ports(candidate):
         for port in services[FRONTEND].get("ports", [])
     }
     require_frontend_ports(ports, CONFIG["frontend_port_bindings"])
+    if SHARED_DATABASE:
+        volumes = services[BACKEND].get("volumes", [])
+        directory = candidate.parent.parent / SHARED_DATABASE
+        if len(volumes) != 1:
+            raise ReleaseError("The web app must bind its shared SQLite directory")
+        volume = volumes[0]
+        if (
+            volume.get("type") != "bind"
+            or Path(volume.get("source", "")) != directory
+            or volume.get("target") != str(PurePosixPath(DB_TARGET).parent)
+            or volume.get("read_only")
+            or volume.get("bind", {}).get("create_host_path", False)
+            or services[BACKEND]["environment"].get("DJANGO_SQLITE_PATH") != DB_TARGET
+        ):
+            raise ReleaseError(
+                "Candidate SQLite bind or Django database path differs from the app policy"
+            )
 
 
 def check_host_journals(database):
@@ -240,11 +276,28 @@ def check_host_journals(database):
         )
 
 
+def current_database(root):
+    legacy = root / DB_FILE
+    if SHARED_DATABASE:
+        directory = root / SHARED_DATABASE
+        if directory.is_symlink() or directory.exists():
+            private_dir(directory)
+            shared = directory / DB_FILE
+            if shared.exists() or shared.is_symlink():
+                if legacy.exists() or legacy.is_symlink():
+                    raise ReleaseError("Both legacy and shared SQLite paths exist")
+                return regular(shared)
+            if any(directory.iterdir()):
+                raise ReleaseError("Shared SQLite directory has files but no database")
+    return regular(legacy)
+
+
 def check_host(root, *, require_app=True):
     private_dir(root)
-    regular(root / DB_FILE)
-    check_host_journals(root / DB_FILE)
-    if not (root / DB_FILE).stat().st_size:
+    database = current_database(root)
+    if database.parent == root:
+        check_host_journals(database)
+    if not database.stat().st_size:
         raise ReleaseError(
             "Existing nonempty SQLite database is required; bootstrap is separate"
         )
@@ -297,7 +350,9 @@ def check_host(root, *, require_app=True):
     if backend["HostConfig"]["PortBindings"]:
         raise ReleaseError("Backend unexpectedly publishes a port")
     require_frontend_ports(running_ports(frontend), CONFIG["frontend_port_bindings"])
-    check_database_mount(backend, root / DB_FILE)
+    check_database_mount(
+        backend, database, root / SHARED_DATABASE if SHARED_DATABASE else None
+    )
 
 
 def check_response(path, status, predicate):
@@ -377,20 +432,42 @@ def readiness(directory):
             time.sleep(2)
 
 
-def check_database_mount(state, database):
-    mounts = [mount for mount in state["Mounts"] if mount["Destination"] == DB_TARGET]
-    if len(mounts) != 1 or Path(mounts[0]["Source"]) != database:
-        raise ReleaseError("Database writer uses an unexpected bind mount")
+def check_database_mount(state, database, shared_directory=None):
+    shared = database.parent == shared_directory
+    expected = (
+        (database.parent, str(PurePosixPath(DB_TARGET).parent))
+        if shared
+        else (database, LEGACY_TARGET if SHARED_DATABASE else DB_TARGET)
+    )
+    mounts = [
+        (Path(m["Source"]), m["Destination"])
+        for m in state["Mounts"]
+        if m.get("Type", "bind") == "bind"
+    ]
+    if mounts == [expected]:
+        return
+    # A retry can still find the stopped legacy container after its database
+    # moved. Its old writable layer must still pass the journal check.
+    legacy = database.parent.parent / DB_FILE
+    if (
+        shared
+        and mounts == [(legacy, LEGACY_TARGET)]
+        and not state["State"]["Running"]
+        and not legacy.exists()
+    ):
+        return
+    raise ReleaseError("Database writer uses an unexpected bind mount")
 
 
-def check_stopped_writer(container, database):
+def check_stopped_writer(container, database, shared_directory=None):
     state = inspect(container)
     if state["State"]["Running"]:
         raise ReleaseError("A database writer is still running")
-    check_database_mount(state, database)
-    # The deployed SQLite file is a single-file bind. Its journal lives in the
-    # container until SQLite closes it. Never discard that container on a retry.
-    journals = {DB_TARGET + "-wal", DB_TARGET + "-journal"}
+    check_database_mount(state, database, shared_directory)
+    # Legacy journals live in the container's writable layer until SQLite
+    # closes them. Preserve that container if a previous attempt was interrupted.
+    target = LEGACY_TARGET if SHARED_DATABASE else DB_TARGET
+    journals = {target + "-wal", target + "-journal"}
     for change in docker("diff", container).splitlines():
         kind, _, path = change.partition(" ")
         if kind in {"A", "C"} and path in journals:
@@ -399,7 +476,7 @@ def check_stopped_writer(container, database):
             )
 
 
-def stop_app_for_backup(database):
+def stop_app_for_backup(database, shared_directory):
     containers = {}
     for role, service in CONFIG["services"].items():
         ids = docker(
@@ -422,7 +499,7 @@ def stop_app_for_backup(database):
             continue
         state = inspect(ids[0])
         if role == "backend":
-            check_database_mount(state, database)
+            check_database_mount(state, database, shared_directory)
         # Docker commits omit mounted data. SQLite is the only app data mount.
         if len(state["Mounts"]) != (1 if role == "backend" else 0):
             raise ReleaseError(
@@ -436,23 +513,28 @@ def stop_app_for_backup(database):
     if containers:
         docker("stop", *(state["Id"] for state in containers.values()))
     if "backend" in containers:
-        check_stopped_writer(containers["backend"]["Id"], database)
-    check_host_journals(database)
+        check_stopped_writer(containers["backend"]["Id"], database, shared_directory)
+    if database.parent != shared_directory:
+        check_host_journals(database)
     return containers
 
 
 def backup_before_migration(bundle, database):
-    containers = stop_app_for_backup(database)
+    shared_directory = (
+        bundle.parent.parent / SHARED_DATABASE if SHARED_DATABASE else None
+    )
+    containers = stop_app_for_backup(database, shared_directory)
     with tempfile.TemporaryDirectory(
         prefix=".before-migration-", dir=bundle
     ) as staging:
         backup = Path(staging)
         snapshot = backup / DB_FILE
-        # All app writers are stopped and both host and container journals were checked.
+        # SQLite can recover a hot journal in the shared directory. A legacy
+        # single-file bind is safe to read only after its journals were checked.
+        shared = database.parent == shared_directory
+        options = "?mode=rw" if shared else "?mode=ro&immutable=1"
         with (
-            closing(
-                sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)
-            ) as source,
+            closing(sqlite3.connect(database.as_uri() + options, uri=True)) as source,
             closing(sqlite3.connect(snapshot)) as destination,
         ):
             source.backup(destination)
@@ -482,6 +564,8 @@ def backup_before_migration(bundle, database):
 
 
 def migrate(bundle, image, database):
+    root = bundle.parent.parent
+    directory = root / SHARED_DATABASE if SHARED_DATABASE else None
     name = APP + "-deploy-migrate"
     prior = docker("ps", "-aq", "--filter", "name=^/" + name + "$").strip()
     if prior:
@@ -489,12 +573,24 @@ def migrate(bundle, image, database):
             "org.jude.release.app"
         ) != APP:
             raise ReleaseError("Migration container name is already in use")
-        check_stopped_writer(prior, database)
+        check_stopped_writer(prior, database, directory)
         docker("rm", prior)
     if docker("ps", "-q", "--filter", "label=org.jude.release.app=" + APP).strip():
         raise ReleaseError("Another application migration is running")
     progress("Stopping existing services and saving the pre-migration backup")
     backup_before_migration(bundle, database)
+    if directory is not None:
+        directory.mkdir(mode=0o700, exist_ok=True)
+        private_dir(directory)
+        if database.parent == root:
+            # Never copy a live database or leave two authoritative files.
+            database.rename(directory / DB_FILE)
+            sync_to_disk(directory)
+            sync_to_disk(root)
+        database = directory / DB_FILE
+        mount = f"type=bind,source={directory},target={PurePosixPath(DB_TARGET).parent}"
+    else:
+        mount = f"type=bind,source={database},target={DB_TARGET}"
     progress("Checking Django settings and applying migrations")
     # A one-off with only egress avoids claiming the backend's fixed gateway address.
     docker(
@@ -508,13 +604,13 @@ def migrate(bundle, image, database):
         "--env-file",
         bundle / ".backend.env",
         "--mount",
-        f"type=bind,source={database},target={DB_TARGET}",
+        mount,
         image,
         "sh",
         "-ec",
         "python manage.py check --deploy && exec python manage.py migrate --noinput",
     )
-    check_stopped_writer(name, database)
+    check_stopped_writer(name, database, directory)
     docker("rm", name)
 
 
@@ -522,15 +618,37 @@ def deploy(root, bundle):
     progress("Validating release bundle and host")
     private_dir(root / "incoming")
     release = validate_bundle(bundle)
+    # Import the packaged worker only after checking its contents and checksum.
+    if __package__:
+        from .workers.feedback_worker import HostWorker, WorkerSetupError
+    else:
+        from workers.feedback_worker import HostWorker, WorkerSetupError
+
     check_host(root, require_app=False)
-    database = root / DB_FILE
+    database = current_database(root)
+    volume = root / SHARED_DATABASE if SHARED_DATABASE else database
     write_private(
         bundle / ".release.env",
-        f"BACKEND_IMAGE={release['backend']}\nFRONTEND_IMAGE={release['frontend']}\nAPP_DB_PATH={database}\n",
+        f"BACKEND_IMAGE={release['backend']}\nFRONTEND_IMAGE={release['frontend']}\nAPP_DB_PATH={volume}\n",
     )
-    validate_candidate_ports(bundle)
+    validate_candidate(bundle)
     progress("Pulling pinned application images")
     compose(bundle, "pull", *SERVICES)
+    worker = HostWorker(root, APP, run)
+    with (bundle / ".backend.env").open(encoding="utf-8") as stream:
+        environment = dict(line.rstrip("\n").split("=", 1) for line in stream)
+    enabled = environment.get("FEEDBACK_TRIAGE_ENABLED") == "1"
+    if enabled:
+        if not SHARED_DATABASE or not os.access(database, os.R_OK | os.W_OK):
+            raise ReleaseError(
+                "The host worker requires a writable shared SQLite database"
+            )
+        progress("Preparing the host Django worker")
+        try:
+            worker.prepare(bundle, release["backend"], volume / DB_FILE, environment)
+        except WorkerSetupError as error:
+            raise ReleaseError(str(error)) from error
+    worker.stop()
     progress("Checking for prior migration writers")
     migrate(bundle, release["backend"], database)
     progress("Starting backend and frontend")
@@ -539,13 +657,19 @@ def deploy(root, bundle):
         check_host(root)
         progress("Checking backend and public readiness")
         readiness(bundle)
+        if enabled:
+            progress("Starting the host Django worker")
+            worker.start(bundle)
     except Exception:
         # Compose can start one service before failing. Stop both on every failed launch.
         try:
-            compose(bundle, "stop", *SERVICES)
+            try:
+                worker.stop()
+            finally:
+                compose(bundle, "stop", *SERVICES)
         except (ReleaseError, OSError) as error:
             raise ReleaseError(
-                "Could not take both services offline. Check their state on the host."
+                "Could not confirm shutdown of all app processes. Check the worker and containers."
             ) from error
         raise
     progress("Release accepted")
@@ -574,6 +698,12 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ReleaseError, sqlite3.Error, OSError, ValueError, KeyError) as error:
+    except (
+        ReleaseError,
+        sqlite3.Error,
+        OSError,
+        ValueError,
+        KeyError,
+    ) as error:
         report_failure(error)
         sys.exit(1)
