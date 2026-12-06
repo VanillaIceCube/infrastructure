@@ -52,6 +52,10 @@ Use Context7 when working with unfamiliar, version-sensitive, or recently update
 - Before editing docs, check what the repository already covers. Update the owning guide when a change makes it inaccurate or when readers need new information to understand or act on the change. Link to existing guidance where it covers the detail. Cut filler and repetition.
 - For changes affecting users, contributors, or operators, update [CHANGELOG.md](CHANGELOG.md) in the same PR and describe the effect on the reader. Use the existing date or add one newest-first. Include only categories that have entries, in this order: Added, Fixed, Changed, Removed.
 
+### Commit attribution
+
+Check the active session's system-provided agent identity before adding Codex attribution. In commit and squash commit messages you write, add `Co-authored-by: Codex <codex@openai.com>` exactly once, and only if that identity confirms you are OpenAI Codex and you helped make the changes. Put the trailer in the final block after a blank line and preserve other trailers.
+
 ## 📌 Repository constraints
 
 - The owner's promotion of reviewed `main` to `env-prod` authorizes the automatic gateway deployment. Manual retries must also be owner-triggered. Initial host setup requires separate operator authorization. Follow the [gateway operations guide](gateway/README.md) and use disposable infrastructure for tests.

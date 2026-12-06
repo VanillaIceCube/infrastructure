@@ -12,6 +12,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- The [contributor guide](AGENTS.md#commit-attribution) credits Codex in commit messages after verifying that OpenAI Codex is the active agent and helped make the changes.
 - Application release checks now resolve Infrastructure's `main` once per run. Apps can synchronize shared changes without editing a commit in each manifest. [Consumer updates](deploy/README.md#update-the-source-and-its-consumers)
 - Application releases can supervise a Django feedback worker on the host. The launcher backs up and adopts existing SQLite databases, shares their journals with the web app, and starts the worker after readiness passes. [Worker setup](deploy/workers/)
 - Application deploys use a single SSH port for reservation, upload, and activation. The shared workflow defaults to port 22 and accepts the existing repository override.
