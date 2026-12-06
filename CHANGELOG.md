@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## 2026-12-05
 
+### Added
+
+- The shared app release workflow can record production outcomes and owner-verified restores in GitHub Deployments, with links to exact Actions attempts and the frontend and backend image digests. [Deployment records](deploy/README.md#github-deployment-records)
+
 ### Fixed
 
 - Deployments now restore the host account’s ownership of the uploaded worker directory before validating the release.

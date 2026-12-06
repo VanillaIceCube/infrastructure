@@ -22,6 +22,20 @@ The deployment identity owns the app root and its `incoming/` directory (0700) a
 4. The new backend image runs `manage.py check --deploy` and `migrate --noinput`. Compose then starts both services and the launcher checks their port bindings, networks, direct backend response and public routes.
 5. Once the web readiness checks pass, the launcher starts the enabled feedback worker and verifies its systemd state. A startup or readiness failure disarms the worker and stops the app services. The shared gateway and other apps keep serving. The next launch requires a new attempt. The production containers use `restart: unless-stopped` so a daemon restart respects that stop.
 
+<a id="github-deployment-records"></a>
+
+### GitHub Deployment records
+
+To enable reporting, set `workflow.deployment_records` in `app.json` and keep the app's caller at `.github/workflows/ci-record-deployment.yml`. FullStackTemplate includes the caller for new apps. Each app defines its triggers and calls [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml). The workflow runs [the reporter](../.github/scripts/record-deployment.js) from the same Infrastructure revision and writes Deployment records with the calling app's token. The recorded app and image names come from `app.json` at the deployed or restored revision. Start with Notoli and verify its first normal production promotion before enabling MacroMapper in production. The gateway keeps its own Actions and host-journal reporting.
+
+After an owner-authorized `env-prod` deployment attempt completes, the app's **Record production deployment** workflow on `main` writes its result under **Deployments → production**. The record links the exact Actions run attempt and includes the SHA and both digest-pinned image references when the build produced them. The run also carries a `release-images-<attempt>` artifact containing only the image and revision metadata from `release.json`.
+
+**Success** requires the activation step and its readiness checks to pass. GitHub displays cancellations as **Error** with a cancellation description and failed runs as **Failure**. If activation passed before a run failed or was cancelled, the record calls that out. A re-run of **Deploy** creates a new attempt record. If the reporter itself fails, re-run **Record production deployment** to finish writing that attempt's record. Review the Actions summary for missing image evidence and the host when activation could not be confirmed.
+
+After completing an operator-authorized [manual restore](#pre-migration-backup), verify the running frontend and backend against the restored bundle's image digests and confirm direct and public readiness. From `main`, dispatch **Record production deployment** as the owner. Enter the restored bundle's ID and both `sha256:` digests, then confirm the verification checkbox. The record identifies the restored SHA and links the original release and the reporting run. This dispatch records the owner's verification and does not run a restore.
+
+For the rollout acceptance check, open the deployment from the reporter's summary and verify its SHA, image digests, status and source Actions attempt. Link the deployment and its matching Actions run on [Infrastructure #220](https://github.com/VanillaIceCube/infrastructure/issues/220) after each app's next normal owner-authorized promotion.
+
 ### Host feedback worker
 
 For apps with `database.directory` configured, the first release backs up the existing `db.sqlite3`, then moves it to `$DEPLOY_PATH/sqlite/db.sqlite3`. Both the container and the host use this directory, including SQLite’s WAL and rollback journals. An existing database at both locations requires operator reconciliation before release.
@@ -56,7 +70,7 @@ For a manual recovery rehearsal, copy the database into a private test directory
 
 ## 🔄 Update the source and its consumers
 
-1. Change [the launcher](release.py), [bundle builder](build_bundle.py), [workflow template](workflow.yml), or [tests](tests/) here. Each app compares its shared release files and its rendered workflow with the current Infrastructure `main`. Each check resolves the branch once so every file comes from the same commit.
+1. Change [the launcher](release.py), [bundle builder](build_bundle.py), [deployment workflow template](workflow.yml), or [tests](tests/) here. Each app compares its shared release files and generated deployment workflow with the current Infrastructure `main`. Each check resolves the branch once so every file comes from the same commit.
 
 2. Test the changes in each app using a sibling Infrastructure checkout. If the shared file list changes, first copy the updated builder to `deploy/production/build_bundle.py`. When shared tests move, remove their old copies in the same change so discovery runs each test once. Run from the application root.
 

@@ -1,0 +1,35 @@
+name: Record app deployment
+on:
+  workflow_call:
+permissions: {}
+concurrency:
+  group: record-deployment-${{ github.event.workflow_run.id || github.run_id }}-${{ github.event.workflow_run.run_attempt || 'rollback' }}
+  cancel-in-progress: false
+jobs:
+  record:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.actor.login == github.repository_owner) ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main' &&
+       github.actor == github.repository_owner &&
+       github.triggering_actor == github.repository_owner &&
+       github.event.inputs.restore_verified == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
+    steps:
+      - name: Check out the Infrastructure workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+      - name: Record the production outcome in the calling repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/record-deployment.js
