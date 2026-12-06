@@ -117,7 +117,9 @@ test("write permission is scoped to the same workflow and job", () => {
 
 test("new deployment write access is confined to Infrastructure and its reporting callers", () => {
   const file = ".github/workflows/ci-record-deployment.yml";
+  const gatewayFile = ".github/workflows/ci-record-gateway-deployment.yml";
   const provider = fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8");
+  const gateway = fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-gateway-deployment.yml"), "utf8");
   const caller = {
     on: { workflow_run: { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
     permissions: {},
@@ -131,6 +133,7 @@ test("new deployment write access is confined to Infrastructure and its reportin
       filename, null, "VanillaIceCube/" + repo);
   }
   assert.deepEqual(compare(provider, "infrastructure"), []);
+  assert.deepEqual(compare(gateway, "infrastructure", gatewayFile), []);
   for (const repo of ["fullstack-template", "macromapper", "notoli"]) {
     assert.deepEqual(compare(caller, repo), []);
   }
@@ -142,6 +145,10 @@ test("new deployment write access is confined to Infrastructure and its reportin
   }
   for (const [proposal, repo, filename] of [
     [provider, "notoli"],
+    [gateway, "notoli", gatewayFile],
+    [gateway, "infrastructure", file],
+    [gateway.replace("[env-prod]", "[main]"), "infrastructure", gatewayFile],
+    [gateway.replace("    uses:", "    secrets: inherit\n    uses:"), "infrastructure", gatewayFile],
     [provider.replace("ref: ${{ job.workflow_sha }}", "ref: ${{ github.sha }}"), "infrastructure"],
     [caller, "agent-hub"],
     [caller, "notoli", workflow],

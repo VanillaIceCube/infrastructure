@@ -9,6 +9,7 @@ const workflows = ".github/workflows";
 const oldCodeqlGate = workflows + "/gate-codeql.yml";
 const codeqlAlerts = workflows + "/alert-codeql.yml";
 const deploymentReport = workflows + "/ci-record-deployment.yml";
+const gatewayDeploymentReport = workflows + "/ci-record-gateway-deployment.yml";
 const deploymentCallers = new Set(["vanillaicecube/fullstack-template", "vanillaicecube/macromapper", "vanillaicecube/notoli"]);
 const actions = ".github/actions";
 const scripts = ".github/scripts";
@@ -160,12 +161,21 @@ function codeqlUploadJobs(legacy, proposed, base) {
     Object.keys(scan).every(key => callerKeys.includes(key)) ? ["scan"] : [];
 }
 
-function deploymentReportingJob(proposed, repository) {
+function deploymentReportingJob(proposed, repository, file) {
   const { on: events, jobs } = YAML.parse(proposed, yamlOptions);
   const record = jobs?.record;
   if (!record || !events) return false;
   const triggers = Object.keys(events);
   const repo = repository?.toLowerCase();
+  if (file === gatewayDeploymentReport) {
+    return repo === "vanillaicecube/infrastructure" &&
+      record.uses === "./" + deploymentReport &&
+      Object.keys(record).every(key => ["uses", "permissions"].includes(key)) &&
+      isDeepStrictEqual(record.permissions, { actions: "read", contents: "read", deployments: "write" }) &&
+      triggers.length === 2 && Object.hasOwn(events, "workflow_dispatch") &&
+      isDeepStrictEqual(events.workflow_run, { workflows: ["Deploy gateway"], branches: ["env-prod"], types: ["completed"] });
+  }
+  if (file !== deploymentReport) return false;
   if (repo === "vanillaicecube/infrastructure") {
     const steps = record.steps;
     if (!Array.isArray(steps) || steps.length !== 2) return false;
@@ -194,7 +204,8 @@ function changedGrants(base, proposed, file, retiredCodeql, repository) {
     }
   }
   // The reviewed reporting job and its callers need this grant on first adoption.
-  if (base === null && file === deploymentReport && deploymentReportingJob(proposed, repository)) {
+  if (base === null && [deploymentReport, gatewayDeploymentReport].includes(file) &&
+      deploymentReportingJob(proposed, repository, file)) {
     approved.set("record", new Set(["deployments"]));
   }
   const errors = [];

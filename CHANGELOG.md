@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## 2026-12-06
 
+### Added
+
+- Infrastructure's Deployments page records authorized gateway attempts and owner-verified rollbacks, with links to Actions and evidence for the Nginx digest and readiness. [Gateway Deployment records](gateway/README.md#github-deployment-records)
+
 ### Fixed
 
 - Shared production deploys require the repository owner to start the run and trigger any retry, even when deployment reporting is disabled.

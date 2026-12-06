@@ -16,6 +16,7 @@ test('gateway transport isolates credentials and rejects unauthorized deployment
   const dir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'gateway-transport-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const sha = 'a'.repeat(40);
+  const nginx = 'nginx@sha256:' + 'b'.repeat(64);
   const repo = 'VanillaIceCube/infrastructure';
   const ref = 'refs/heads/env-prod';
   const commands = {
@@ -31,7 +32,12 @@ test('gateway transport isolates credentials and rejects unauthorized deployment
     'ssh-keyscan': 'echo "fixture.invalid ssh-ed25519 fixture-public"',
     'ssh-keygen': 'echo "256 SHA256:fixture gateway-host"',
     scp: 'touch "$HOME/remote-contact"; test "$(cat "$(dirname "$2")/key")" = fixture-key',
-    ssh: 'touch "$HOME/remote-contact"; case "$4" in systemd-run*) echo "Gateway launched $GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT";; esac',
+    ssh: `touch "$HOME/remote-contact"
+      case "$4" in systemd-run*)
+        id="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        printf '{"id":"%s","nginx":"%s","origin_ready":true,"edge_ready":true}\\n' "$id" '${nginx}'
+        echo "Gateway launched $id"
+      ;; esac`,
   };
   for (const [name, command] of Object.entries(commands)) {
     const tokenCheck = name === 'gh' ? 'test "$GH_TOKEN" = fixture-token' : 'test -z "${GH_TOKEN+x}"';
@@ -46,6 +52,7 @@ test('gateway transport isolates credentials and rejects unauthorized deployment
     GITHUB_ACTOR: 'VanillaIceCube', GITHUB_TRIGGERING_ACTOR: 'VanillaIceCube',
     GITHUB_WORKFLOW_REF: repo + '/.github/workflows/ci-deploy.yml@' + ref, GITHUB_WORKFLOW_SHA: sha,
     GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
+    GATEWAY_EVIDENCE_PATH: path.join(dir, 'evidence', 'release.json'),
     FIXTURE_PROD_SHA: sha, FIXTURE_MAIN_SHA: sha, FIXTURE_COMPARE_STATUS: 'identical',
   };
   function transport(args, environment) {
@@ -55,10 +62,20 @@ test('gateway transport isolates credentials and rejects unauthorized deployment
     const result = transport(args, env);
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
-    if (!args.length) assert.match(result.stdout, /Gateway launched from reviewed source/);
+    if (!args.length) {
+      assert.match(result.stdout, /Gateway launched from reviewed source/);
+      assert.deepEqual(JSON.parse(fs.readFileSync(env.GATEWAY_EVIDENCE_PATH, 'utf8')), {
+        id: sha + '-1-1', nginx, origin_ready: true, edge_ready: true,
+      });
+    } else {
+      assert.equal(fs.existsSync(env.GATEWAY_EVIDENCE_PATH), false);
+    }
   }
 
   const contact = path.join(dir, 'remote-contact');
+  const unavailablePath = transport([], { ...env, GATEWAY_EVIDENCE_PATH: path.join(contact, 'release.json') });
+  assert.equal(unavailablePath.status, 0, unavailablePath.stderr);
+  assert.match(unavailablePath.stdout, /Could not save verified gateway deployment evidence/);
   fs.unlinkSync(contact);
   const otherSha = 'b'.repeat(40);
   const rejected = [

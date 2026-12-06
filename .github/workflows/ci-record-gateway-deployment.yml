@@ -1,0 +1,28 @@
+name: Record production deployment
+on:
+  workflow_run:
+    workflows: [Deploy gateway]
+    branches: [env-prod]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      restored_revision:
+        description: Full commit SHA restored to production
+        type: string
+        required: true
+      nginx_digest:
+        description: Verified NGINX digest (sha256:…)
+        type: string
+        required: true
+      restore_verified:
+        description: I verified the running image, loopback origin and public edge
+        type: boolean
+        required: true
+permissions: {}
+jobs:
+  record:
+    permissions:
+      actions: read
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/ci-record-deployment.yml
