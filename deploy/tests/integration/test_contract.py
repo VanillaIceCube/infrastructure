@@ -274,8 +274,10 @@ class ContractTests(unittest.TestCase):
             path.write_text(approved, encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "ci-deploy.yml"):
                 builder.check_parity(root, source_root)
-            (source_root / builder.SOURCE / "workflow.yml").write_text(
-                approved, encoding="utf-8"
+            template = source_root / builder.SOURCE / "workflow.yml"
+            new = "docker/login-action@" + "a" * 40
+            template.write_text(
+                template.read_text(encoding="utf-8").replace(old, new), encoding="utf-8"
             )
             builder.check_parity(root, source_root)
 
@@ -284,20 +286,49 @@ class ContractTests(unittest.TestCase):
         source_root = Path(directory) / "infrastructure"
         source = source_root / builder.SOURCE
         for target, name in builder.FILES.items():
-            consumer = root / target
             canonical = source / name
-            consumer.parent.mkdir(parents=True, exist_ok=True)
             canonical.parent.mkdir(parents=True, exist_ok=True)
-            data = (ROOT / target).read_bytes()
-            consumer.write_bytes(data)
-            canonical.write_bytes(data)
-        for name in ("deploy/production/app.json", ".github/workflows/ci-deploy.yml"):
-            target = root / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(ROOT / name, target)
-        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_bytes()
-        (source / "workflow.yml").write_bytes(workflow)
+            shutil.copyfile(ROOT / target, canonical)
+        config = root / "deploy/production/app.json"
+        config.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "deploy/production/app.json", config)
+        (source / "workflow.yml").write_text(
+            "name: Deploy\njobs:\n  build-and-deploy:\n"
+            "    if: __DEPLOY_CONDITION__\n    steps:\n"
+            f"      - uses: docker/login-action@{'b' * 40}\n"
+            "__BEGIN_DEPLOYMENT_EVIDENCE__\n"
+            "      - name: Upload release image evidence\n"
+            "__END_DEPLOYMENT_EVIDENCE__\n",
+            encoding="utf-8",
+        )
+        builder.check_parity(root, source_root, sync=True)
         return root, source_root
+
+    def test_consumer_without_reporting_uses_the_original_deploy_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, source_root = self.parity_fixture(directory)
+            disabled = Path(directory) / "no-reporting"
+            app_path = disabled / "deploy/production/app.json"
+            app_path.parent.mkdir(parents=True)
+            config = json.loads((root / "deploy/production/app.json").read_text())
+            config["workflow"].pop("deployment_records", None)
+            app_path.write_text(json.dumps(config))
+            builder.check_parity(disabled, source_root, sync=True)
+            builder.check_parity(disabled, source_root)
+            workflow = (disabled / ".github/workflows/ci-deploy.yml").read_text()
+            self.assertIn("if: github.ref == 'refs/heads/env-prod'\n", workflow)
+            self.assertNotIn("Upload release image evidence", workflow)
+
+    def test_sync_leaves_the_app_reporting_caller_owned_by_the_app(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, source_root = self.parity_fixture(directory)
+            caller = root / ".github/workflows/ci-record-deployment.yml"
+            caller.write_text("name: App deployment reporting\n", encoding="utf-8")
+            builder.check_parity(root, source_root, sync=True)
+            builder.check_parity(root, source_root)
+            self.assertEqual(
+                caller.read_text(encoding="utf-8"), "name: App deployment reporting\n"
+            )
 
     def test_offline_sync_restores_drift_without_fetching_main(self):
         with tempfile.TemporaryDirectory() as directory:
