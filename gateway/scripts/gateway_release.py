@@ -473,6 +473,7 @@ def deploy(archive, checksum, identity):
     if domains:
         ca = ROOT / "origin-ca.pem"
         healthy(domains, str(ca) if ca.exists() else None)
+    return image, bool(domains)
 
 
 def main():
@@ -498,7 +499,17 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     with maintenance():
-        deploy(args.archive, args.archive_sha256, args.id)
+        image, readiness_passed = deploy(args.archive, args.archive_sha256, args.id)
+    print(
+        json.dumps(
+            {
+                "id": args.id,
+                "nginx": image,
+                "origin_ready": readiness_passed,
+                "edge_ready": readiness_passed,
+            }
+        )
+    )
     print("Gateway launched " + args.id)
 
 

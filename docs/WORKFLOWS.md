@@ -65,7 +65,11 @@ flowchart TD
     enabled -->|Yes| auth["Verify reviewed source and owner authorization"]
     auth -->|Authorized| deploy["Launch gateway through gateway transport"]
     auth -->|Rejected| stop["Stop before loading SSH credentials"]
+    deploy --> complete["Deploy gateway attempt completes"]
+    complete --> report["Record production deployment"]
 ```
+
+The [reporter](../.github/workflows/ci-record-deployment.yml) records completed attempts that passed gateway authorization. For manual rollback reporting, verify the restored revision, running image and readiness, then dispatch the reporter on `main`. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
 
 <a id="scheduled-runs"></a>
 

@@ -44,6 +44,12 @@ The [transport script](scripts/gateway_transport.py) gives the GitHub token only
 
 A failed launch exits nonzero. Inspect the systemd unit `gateway-<commit>-<run>-<attempt>` or the private container logs to identify the failed step. A fresh attempt launches the reviewed configuration again.
 
+### GitHub Deployment records
+
+After an authorized gateway attempt completes, [Record production deployment](../.github/workflows/ci-record-deployment.yml) writes a `production` Deployment in Infrastructure. Open the record's Actions attempt to see the verified Nginx digest and the loopback-origin and public-edge results. The report marks success only after launch and both readiness checks pass. A gateway bootstrapped before any apps are attached has skipped readiness checks. Failures and cancellations after authorization have their own records, and each deploy retry has its own attempt. [Infrastructure Deployments](https://github.com/VanillaIceCube/infrastructure/deployments)
+
+For a rollback, restore the reviewed revision through the approved gateway procedure. Verify the running Nginx digest and both readiness checks, then dispatch **Record production deployment** on `main` with the restored commit and verified digest. The owner confirmation records the rollback in GitHub. Keep SSH settings at repository scope as before. [Gateway reporting decision](https://github.com/VanillaIceCube/infrastructure/issues/240)
+
 
 <a id="optional-mcp-contract"></a>
 

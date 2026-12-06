@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const deployWorkflow = ".github/workflows/ci-deploy.yml";
+const gatewayRepository = "vanillaicecube/infrastructure";
 const roles = ["backend", "frontend"];
 const revisionPattern = /^[0-9a-f]{40}$/;
 const numberPattern = /^[1-9][0-9]*$/;
@@ -48,17 +49,24 @@ function imageReference(owner, app, role, digest) {
   return `ghcr.io/${owner}/${app}-${role}@${digest}`;
 }
 
-function releaseImages(api, readManifest, owner, payload) {
-  const { run_id: runId, run_attempt: attempt, app, revision, release_id: releaseId } = payload;
-  const query = new URLSearchParams({ name: `release-images-${attempt}` });
+function attemptEvidence(api, readManifest, runId, name) {
+  const query = new URLSearchParams({ name });
   const { artifacts } = api(`actions/runs/${runId}/artifacts?${query}`);
-  if (!artifacts.length) return {};
+  if (!artifacts.length) return null;
   if (artifacts.length !== 1 || artifacts[0].size_in_bytes > 8192) {
     throw new Error("Unexpected release image evidence artifact");
   }
   const artifact = artifacts[0];
-  if (artifact.expired) return {};
+  if (artifact.expired) return null;
   const manifest = readManifest(api(`actions/artifacts/${artifact.id}/zip`, { raw: true }));
+  return { manifest, artifact: artifact.id };
+}
+
+function releaseImages(api, readManifest, owner, payload) {
+  const { run_id: runId, run_attempt: attempt, app, revision, release_id: releaseId } = payload;
+  const evidence = attemptEvidence(api, readManifest, runId, `release-images-${attempt}`);
+  if (!evidence) return {};
+  const { manifest, artifact } = evidence;
   if (manifest.app !== app || manifest.revision !== revision || manifest.id !== releaseId) {
     throw new Error("Release evidence does not match this run attempt");
   }
@@ -71,7 +79,24 @@ function releaseImages(api, readManifest, owner, payload) {
     }
     images[role] = image;
   }
-  return { images, artifact: artifact.id };
+  return { images, artifact };
+}
+
+function gatewayEvidence(api, readManifest, payload) {
+  const evidence = attemptEvidence(api, readManifest, payload.run_id, `gateway-release-${payload.run_attempt}`);
+  if (!evidence) return {};
+  const { manifest, artifact } = evidence;
+  if (manifest.id !== payload.release_id ||
+      !/^nginx@sha256:[0-9a-f]{64}$/.test(manifest.nginx) ||
+      typeof manifest.origin_ready !== "boolean" || typeof manifest.edge_ready !== "boolean") {
+    console.warn("Invalid gateway evidence for this run attempt");
+    return {};
+  }
+  return {
+    images: { nginx: manifest.nginx },
+    readiness: { loopback_origin: manifest.origin_ready, public_edge: manifest.edge_ready },
+    artifact,
+  };
 }
 
 function promotion(api, readManifest, repository, event) {
@@ -92,23 +117,38 @@ function promotion(api, readManifest, repository, event) {
 
   const revision = run.head_sha;
   if (!revisionPattern.test(revision)) throw new Error("Invalid promoted commit");
-  const { app, workflow } = releaseConfig(api, revision);
-  if (workflow?.deployment_records !== true) return null;
+  const gateway = repository.toLowerCase() === gatewayRepository;
+  const config = gateway ? { app: "gateway" } : releaseConfig(api, revision);
+  if (!gateway && config.workflow?.deployment_records !== true) return null;
+  const { app } = config;
   const { jobs } = api(`${runPath}/jobs`);
-  const deploymentJob = jobs.find(job => job.name === "build-and-deploy");
-  const activated = deploymentJob?.steps?.some(
-    step => step.name === `Activate only ${app}` && step.conclusion === "success"
-  ) ?? false;
+  const deploymentJob = jobs.find(job => job.name === (gateway ? "deploy" : "build-and-deploy"));
+  const passed = name => deploymentJob?.steps?.some(step => step.name === name && step.conclusion === "success");
+  // This step proves that the reporting-capable gateway workflow passed its reviewed-source gate.
+  if (gateway && !passed("Authorize reviewed gateway deployment")) return null;
+  const activated = Boolean(passed(gateway ? "Launch the gateway" : `Activate only ${app}`));
   const payload = {
     app, revision, run_id: runId, run_attempt: attempt,
     release_id: `${revision}-${runId}-${attempt}`,
     images: {}, conclusion: run.conclusion, activation_confirmed: activated,
   };
-  Object.assign(payload, releaseImages(api, readManifest, owner, payload));
+  if (gateway) {
+    if (activated) Object.assign(payload, gatewayEvidence(api, readManifest, payload));
+  } else {
+    Object.assign(payload, releaseImages(api, readManifest, owner, payload));
+  }
   const { conclusion } = run;
   let state = "error";
   let description;
-  if (conclusion === "success" && activated) {
+  if (conclusion === "success" && activated && gateway) {
+    if (payload.readiness?.loopback_origin && payload.readiness.public_edge) {
+      state = "success";
+      description = "Gateway activated and origin and edge readiness passed";
+    } else {
+      description = payload.readiness ? "Gateway readiness checks did not both pass" :
+        "Verified gateway image and readiness evidence unavailable";
+    }
+  } else if (conclusion === "success" && activated) {
     state = "success";
     description = "Activation and readiness passed";
   } else if (conclusion === "success") {
@@ -120,7 +160,7 @@ function promotion(api, readManifest, repository, event) {
     description = conclusion === "cancelled"
       ? "Deployment workflow cancelled" : `Deployment outcome: ${conclusion}`;
   }
-  if (activated && state !== "success") description += " after activation";
+  if (activated && conclusion !== "success") description += " after activation";
   return { payload, state, description };
 }
 
@@ -128,6 +168,21 @@ function rollback(api, repository, event, runId) {
   const { inputs } = event;
   if (String(inputs.restore_verified).toLowerCase() !== "true") {
     throw new Error("Confirm restored images and production readiness");
+  }
+  if (repository.toLowerCase() === gatewayRepository) {
+    const revision = inputs.restored_revision?.trim();
+    const digest = inputs.nginx_digest?.trim();
+    if (!revisionPattern.test(revision) || !digestPattern.test(digest)) {
+      throw new Error("Supply the restored gateway commit and verified NGINX digest");
+    }
+    return {
+      payload: {
+        app: "gateway", revision, run_id: runId, images: { nginx: `nginx@${digest}` },
+        readiness: { loopback_origin: true, public_edge: true }, owner_verified: true,
+      },
+      state: "success",
+      description: "Owner verified gateway rollback and origin and edge readiness",
+    };
   }
   const releaseId = inputs.restored_release.trim();
   if (!/^[0-9a-f]{40}-[1-9][0-9]*-[1-9][0-9]*$/.test(releaseId)) {
@@ -155,9 +210,12 @@ function writeDeployment(api, repositoryUrl, task, result) {
   const runUrl = `${repositoryUrl}/actions/runs/${runId}`;
   payload.run_url = attempt ? `${runUrl}/attempts/${attempt}` : runUrl;
   if (artifact) payload.evidence_url = `${runUrl}/artifacts/${artifact}`;
-  if (task === "rollback") {
+  if (payload.restored_from_run) {
     payload.restored_from_url =
       `${repositoryUrl}/actions/runs/${payload.restored_from_run}/attempts/${payload.restored_from_attempt}`;
+  }
+  if (payload.app === "gateway") {
+    payload.image_source_url = `${repositoryUrl}/blob/${revision}/compose.yml`;
   }
 
   // A replay can repair an interrupted status write. A new attempt gets its own record.
@@ -184,7 +242,7 @@ function writeDeployment(api, repositoryUrl, task, result) {
       auto_inactive: false, // Completion events can arrive out of order.
     } });
   }
-  return deployment;
+  return { deployment, evidenceUrl: payload.evidence_url };
 }
 
 function recordDeployment({ env = process.env, request = githubApi, readManifest = readReleaseManifest } = {}) {
@@ -211,13 +269,16 @@ function recordDeployment({ env = process.env, request = githubApi, readManifest
   const { images, revision } = result.payload;
   const missingEvidence = result.state === "success" && !Object.keys(images).length;
   if (missingEvidence) result.description = "Readiness passed; image evidence unavailable";
-  const deployment = writeDeployment(api, repositoryUrl, task, result);
+  const { deployment, evidenceUrl } = writeDeployment(api, repositoryUrl, task, result);
   const summary = [
     `[GitHub Deployment](${deployment.url}) for \`${revision}\``,
     "",
     result.description,
     ...Object.entries(images).map(([role, image]) => `- ${role}: \`${image}\``),
   ];
+  if (result.payload.app === "gateway" && evidenceUrl) {
+    summary.push("", `[Verified gateway evidence](${evidenceUrl})`);
+  }
   fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summary.join("\n") + "\n");
   if (missingEvidence) throw new Error(result.description);
 }

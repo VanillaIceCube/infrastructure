@@ -23,7 +23,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Validate reviewed source and owner authorization before loading SSH credentials
+      - name: Authorize reviewed gateway deployment
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
@@ -38,4 +38,13 @@ jobs:
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_HOST_FINGERPRINT: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
+          GATEWAY_EVIDENCE_PATH: ${{ runner.temp }}/gateway-evidence/release.json
         run: python3 gateway/scripts/gateway_transport.py
+      - name: Upload verified gateway evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          name: gateway-release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gateway-evidence/release.json
+          if-no-files-found: error

@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from gateway_release import IDENTITY, SHA, ReleaseError, require, run
+from gateway_release import DIGEST, IDENTITY, SHA, ReleaseError, require, run
 
 REPOSITORY = "VanillaIceCube/infrastructure"
 WORKFLOW = ".github/workflows/ci-deploy.yml"
@@ -145,8 +145,50 @@ def evidence(message):
     print(message)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
-        with open(summary_path, "a", encoding="utf-8") as summary:
-            summary.write(message + "\n\n")
+        try:
+            with open(summary_path, "a", encoding="utf-8") as summary:
+                summary.write(message + "\n\n")
+        except OSError:
+            print("::warning::Could not write the gateway step summary")
+
+
+def save_release_evidence(output, identity):
+    evidence_path = os.environ.get("GATEWAY_EVIDENCE_PATH")
+    if not evidence_path:
+        return
+    lines = output.strip().splitlines()
+    try:
+        if len(lines) < 2:
+            raise ValueError("Missing structured host confirmation")
+        manifest = json.loads(lines[-2])
+        require(
+            manifest["id"] == identity
+            and DIGEST.fullmatch(manifest["nginx"])
+            and type(manifest["origin_ready"]) is bool
+            and type(manifest["edge_ready"]) is bool,
+            "Invalid structured host confirmation",
+        )
+        path = Path(evidence_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = path.with_suffix(".tmp")
+        temporary_path.write_text(
+            json.dumps(
+                {
+                    "id": identity,
+                    "nginx": manifest["nginx"],
+                    "origin_ready": manifest["origin_ready"],
+                    "edge_ready": manifest["edge_ready"],
+                }
+            ),
+            encoding="utf-8",
+        )
+        temporary_path.replace(path)
+        evidence(f"Verified running image: `{manifest['nginx']}`.")
+        origin = "passed" if manifest["origin_ready"] else "skipped"
+        edge = "passed" if manifest["edge_ready"] else "skipped"
+        evidence(f"Loopback-origin readiness: {origin}. Public-edge readiness: {edge}.")
+    except (KeyError, OSError, ReleaseError, TypeError, ValueError):
+        print("::warning::Could not save verified gateway deployment evidence")
 
 
 def main():
@@ -216,6 +258,7 @@ def main():
             "Host did not confirm the launch",
         )
     evidence(f"Gateway launched from reviewed source `{source}`.")
+    save_release_evidence(output, identity)
 
 
 if __name__ == "__main__":
