@@ -1,4 +1,4 @@
-"""Build private release bundles or verify/sync their pinned shared implementation."""
+"""Build private release bundles or verify/sync shared tooling from Infrastructure main."""
 
 import argparse
 import hashlib
@@ -122,32 +122,42 @@ def render_workflow(template, config):
     return template.replace("__APP__", config["app"]).replace("__EXTRA_ENV__\n", extras)
 
 
+def download(url):
+    with urllib.request.urlopen(url, timeout=30) as response:
+        data = response.read(1024 * 1024 + 1)
+    if len(data) > 1024 * 1024:
+        raise ValueError("Shared source exceeds the download limit: " + url)
+    return data
+
+
+def main_commit():
+    # Resolve once so a merge during the check cannot mix two releases.
+    url = f"https://api.github.com/repos/{REPOSITORY}/git/ref/heads/main"
+    ref = json.loads(download(url))
+    commit = ref["object"]["sha"]
+    if ref["ref"] != "refs/heads/main" or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Invalid Infrastructure main revision")
+    return commit
+
+
 def check_parity(root, source_root=None, sync=False):
     config = json.loads(
         (root / "deploy/production/app.json").read_text(encoding="utf-8")
     )
-    pin = config["shared_source"]
     if config["contract_version"] != 1:
         raise ValueError("Unsupported release contract version")
-    if pin["repository"] != REPOSITORY or not re.fullmatch(
-        r"[0-9a-f]{40}", pin["commit"]
-    ):
-        raise ValueError(
-            "Shared source requires the canonical repository and full commit SHA"
-        )
 
     if sync and (root / "deploy").resolve() != root.resolve() / "deploy":
         raise ValueError("Release source directory must not be a symlink")
+
+    commit = main_commit() if source_root is None else None
 
     def read_source(name):
         if source_root is not None:
             data = (source_root / SOURCE / name).read_bytes()
         else:
-            url = f"https://raw.githubusercontent.com/{REPOSITORY}/{pin['commit']}/{SOURCE}/{name}"
-            with urllib.request.urlopen(url, timeout=30) as response:
-                data = response.read(1024 * 1024 + 1)
-            if len(data) > 1024 * 1024:
-                raise ValueError("Shared source exceeds the download limit: " + name)
+            url = f"https://raw.githubusercontent.com/{REPOSITORY}/{commit}/{SOURCE}/{name}"
+            data = download(url)
         return data.replace(b"\r\n", b"\n")
 
     # Read every source before writing so a failed download leaves the checkout intact.
@@ -167,7 +177,7 @@ def check_parity(root, source_root=None, sync=False):
             path.write_bytes(contents)
         elif path.read_bytes().replace(b"\r\n", b"\n") != contents:
             raise ValueError("Shared release drift: " + name)
-    return pin["commit"]
+    return commit
 
 
 def main(argv=None):
@@ -178,7 +188,7 @@ def main(argv=None):
     parser.add_argument(
         "--check-parity",
         action="store_true",
-        help="Verify pinned common code, tests and workflow",
+        help="Verify shared code, tests and workflow against Infrastructure main",
     )
     parser.add_argument(
         "--source-root",
@@ -197,14 +207,10 @@ def main(argv=None):
         commit = check_parity(
             Path(__file__).resolve().parents[2], args.source_root, args.sync
         )
-        if args.source_root is not None:
-            print(
-                "Local shared release source matches; remote pin "
-                + commit
-                + " was not verified"
-            )
+        if commit is None:
+            print(f"Shared release files match the local source at {args.source_root}")
         else:
-            print("Shared release source, tests and workflow match " + commit)
+            print(f"Shared release files match {REPOSITORY} main at {commit}")
     else:
         if args.target is None or args.sync or args.source_root is not None:
             parser.error(

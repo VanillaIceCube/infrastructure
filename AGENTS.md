@@ -55,14 +55,14 @@ Use Context7 when working with unfamiliar, version-sensitive, or recently update
 ## 📌 Repository constraints
 
 - The owner's promotion of reviewed `main` to `env-prod` authorizes the automatic gateway deployment. Manual retries must also be owner-triggered. Initial host setup requires separate operator authorization. Follow the [gateway operations guide](gateway/README.md) and use disposable infrastructure for tests.
-- Keep independent app networks, exact proxy trust, private backups, readiness checks, and pinned consumer source intact. Scope cleanup to the operator-authorized resources.
+- Keep independent app networks, exact proxy trust, private backups, readiness checks, and consumer parity with `main` intact. Scope cleanup to the operator-authorized resources.
 - Keep the retired shared issuer and YNAB integration out of gateway routing. Follow the [owner decision](https://github.com/VanillaIceCube/infrastructure/issues/96).
 - Preserve required CI and Dependabot gates. Only eligible verified Dependabot updates may request protected auto-merge. Other merges require the owner’s decision.
 
 ## 📁 Where to work
 
 - Changing ingress, host preparation, routes, or trust? Read the [gateway guide](gateway/README.md).
-- Changing the launcher, bundle, backups, or consumer source pin? Read the [application release standard](deploy/README.md).
+- Changing the launcher, bundle, backups, or consumer parity check? Read the [application release standard](deploy/README.md).
 - Changing shared checks, alert coverage, or settings? Read the [workflow guide](docs/MAINTENANCE.md#shared-ci-for-applications) and [GitHub setup](docs/SETUP.md).
 
 ## 🎟️ Ticket workflow
