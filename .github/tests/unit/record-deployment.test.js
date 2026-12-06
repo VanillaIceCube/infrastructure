@@ -41,7 +41,7 @@ function fixture(t) {
   };
   const deployments = [];
   const statuses = [];
-  const settings = { activation: "success", hasArtifact: true, imageNames: { ...images } };
+  const settings = { activation: "success", hasArtifact: true, imageNames: { ...images }, reporting: true };
   const jsonContents = value => ({ content: Buffer.from(value).toString("base64") });
 
   function request(endpoint, { data, raw } = {}) {
@@ -52,18 +52,14 @@ function fixture(t) {
     const attempt = event.workflow_run.run_attempt;
     if (route === `actions/runs/12/attempts/${attempt}`) return run;
     if (route === `actions/runs/12/attempts/${attempt}/jobs`) {
-      return { jobs: [{
+      return { jobs: settings.activation === null ? [] : [{
         name: "build-and-deploy",
         steps: [{ name: `Activate only ${app}`, conclusion: settings.activation }],
       }] };
     }
-    if (route === "contents/.github/workflows/ci-deploy.yml") {
-      assert.equal(query.get("ref"), revision);
-      return jsonContents("name: Upload release image evidence");
-    }
     if (route === "contents/deploy/production/app.json") {
       assert.equal(query.get("ref"), env.GITHUB_EVENT_NAME === "workflow_dispatch" ? restoredRevision : revision);
-      return jsonContents(JSON.stringify({ app }));
+      return jsonContents(JSON.stringify({ app, workflow: { deployment_records: settings.reporting } }));
     }
     if (route === "actions/runs/12/artifacts") {
       assert.equal(query.get("name"), `release-images-${attempt}`);
@@ -125,7 +121,7 @@ test("records failure, cancellation and a successful retry separately", t => {
 
   event.workflow_run.run_attempt = 2;
   run.conclusion = "cancelled";
-  settings.activation = "skipped";
+  settings.activation = null;
   settings.hasArtifact = false;
   report();
   assert.equal(statuses[1][0].state, "error");
@@ -157,6 +153,15 @@ test("workflow success without confirmed host activation is an error", t => {
   assert.equal(statuses[0][0].state, "error");
 });
 
+test("ignores promotions from revisions with deployment reporting disabled or unset", t => {
+  const { deployments, settings, report } = fixture(t);
+  for (const reporting of [false, undefined]) {
+    settings.reporting = reporting;
+    report();
+  }
+  assert.deepEqual(deployments, []);
+});
+
 test("ignores attempts from another branch, workflow, or retrying actor", t => {
   const { run, deployments, report } = fixture(t);
   for (const [key, value] of Object.entries({
@@ -185,8 +190,9 @@ test("rejects image evidence named for the repository slug", t => {
 });
 
 test("records an owner-verified rollback at the restored revision", t => {
-  const { env, event, deployments, statuses, report } = fixture(t);
+  const { env, event, deployments, statuses, settings, report } = fixture(t);
   env.GITHUB_EVENT_NAME = "workflow_dispatch";
+  settings.reporting = undefined;
   event.inputs = {
     restored_release: `${restoredRevision}-17-2`,
     backend_digest: digests.backend,

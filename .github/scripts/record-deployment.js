@@ -6,7 +6,6 @@ const os = require("node:os");
 const path = require("node:path");
 
 const deployWorkflow = ".github/workflows/ci-deploy.yml";
-const evidenceStep = "Upload release image evidence";
 const roles = ["backend", "frontend"];
 const revisionPattern = /^[0-9a-f]{40}$/;
 const numberPattern = /^[1-9][0-9]*$/;
@@ -35,16 +34,13 @@ function readReleaseManifest(archive) {
   }
 }
 
-function deployedFile(api, filename, revision) {
-  return Buffer.from(api(`contents/${filename}?ref=${revision}`).content, "base64").toString("utf8");
-}
-
-function releaseApp(api, revision) {
-  const { app } = JSON.parse(deployedFile(api, "deploy/production/app.json", revision));
-  if (typeof app !== "string" || !/^[a-z0-9][a-z0-9._-]*$/.test(app)) {
+function releaseConfig(api, revision) {
+  const { content } = api(`contents/deploy/production/app.json?ref=${revision}`);
+  const config = JSON.parse(Buffer.from(content, "base64").toString("utf8"));
+  if (typeof config.app !== "string" || !/^[a-z0-9][a-z0-9._-]*$/.test(config.app)) {
     throw new Error("Invalid release application name");
   }
-  return app;
+  return config;
 }
 
 function imageReference(owner, app, role, digest) {
@@ -96,9 +92,8 @@ function promotion(api, readManifest, repository, event) {
 
   const revision = run.head_sha;
   if (!revisionPattern.test(revision)) throw new Error("Invalid promoted commit");
-  // Older deploy revisions can still be retried.
-  if (!deployedFile(api, deployWorkflow, revision).includes(evidenceStep)) return null;
-  const app = releaseApp(api, revision);
+  const { app, workflow } = releaseConfig(api, revision);
+  if (workflow?.deployment_records !== true) return null;
   const { jobs } = api(`${runPath}/jobs`);
   const deploymentJob = jobs.find(job => job.name === "build-and-deploy");
   const activated = deploymentJob?.steps?.some(
@@ -139,7 +134,7 @@ function rollback(api, repository, event, runId) {
     throw new Error("Use the ID of the restored release bundle");
   }
   const [revision, sourceRun, attempt] = releaseId.split("-");
-  const app = releaseApp(api, revision);
+  const { app } = releaseConfig(api, revision);
   const owner = repository.split("/")[0].toLowerCase();
   const images = Object.fromEntries(roles.map(role => [
     role, imageReference(owner, app, role, inputs[`${role}_digest`]?.trim()),

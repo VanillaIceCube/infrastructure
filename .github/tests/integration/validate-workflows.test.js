@@ -115,6 +115,38 @@ test("write permission is scoped to the same workflow and job", () => {
   assert.deepEqual(changedGrants(old, "permissions: {}\n" + old, workflow), []);
 });
 
+test("new deployment write access is confined to Infrastructure and its reporting callers", () => {
+  const file = ".github/workflows/ci-record-deployment.yml";
+  const provider = fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8");
+  const caller = {
+    on: { workflow_run: { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
+    permissions: {},
+    jobs: { record: {
+      uses: "VanillaIceCube/infrastructure/" + file + "@main",
+      permissions: { deployments: "write" },
+    } },
+  };
+  function compare(proposed, repo, filename = file) {
+    return changedGrants(null, typeof proposed === "string" ? proposed : YAML.stringify(proposed),
+      filename, null, "VanillaIceCube/" + repo);
+  }
+  assert.deepEqual(compare(provider, "infrastructure"), []);
+  for (const repo of ["fullstack-template", "macromapper", "notoli"]) {
+    assert.deepEqual(compare(caller, repo), []);
+  }
+  for (const [proposal, repo, filename] of [
+    [provider, "notoli"],
+    [provider.replace("ref: ${{ job.workflow_sha }}", "ref: ${{ github.sha }}"), "infrastructure"],
+    [caller, "agent-hub"],
+    [caller, "notoli", workflow],
+    [{ ...caller, on: { ...caller.on, pull_request: null } }, "notoli"],
+    [{ ...caller, jobs: { publish: caller.jobs.record } }, "notoli"],
+    [{ ...caller, jobs: { record: { ...caller.jobs.record, uses: "VanillaIceCube/infrastructure/.github/workflows/other.yml@main" } } }, "notoli"],
+  ]) {
+    assert.match(compare(proposal, repo, filename).join("\n"), /requests deployments: write outside the trusted base grant/);
+  }
+});
+
 test("Dependabot updates all CodeQL entry points together", () => {
   const config = YAML.parse(fs.readFileSync(path.join(__dirname, "../../dependabot.yml"), "utf8"));
   const updates = config.updates.find((item) => item["package-ecosystem"] === "github-actions");

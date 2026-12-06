@@ -8,6 +8,8 @@ const YAML = require("yaml");
 const workflows = ".github/workflows";
 const oldCodeqlGate = workflows + "/gate-codeql.yml";
 const codeqlAlerts = workflows + "/alert-codeql.yml";
+const deploymentReport = workflows + "/ci-record-deployment.yml";
+const deploymentCallers = new Set(["vanillaicecube/fullstack-template", "vanillaicecube/macromapper", "vanillaicecube/notoli"]);
 const actions = ".github/actions";
 const scripts = ".github/scripts";
 const tests = ".github/tests";
@@ -158,7 +160,30 @@ function codeqlUploadJobs(legacy, proposed, base) {
     Object.keys(scan).every(key => callerKeys.includes(key)) ? ["scan"] : [];
 }
 
-function changedGrants(base, proposed, file, retiredCodeql) {
+function deploymentReportingJob(proposed, repository) {
+  const { on: events, jobs } = YAML.parse(proposed, yamlOptions);
+  const record = jobs?.record;
+  if (!record || !events) return false;
+  const triggers = Object.keys(events);
+  const repo = repository?.toLowerCase();
+  if (repo === "vanillaicecube/infrastructure") {
+    const steps = record.steps;
+    if (!Array.isArray(steps) || steps.length !== 2) return false;
+    const [checkout, report] = steps;
+    return triggers.length === 1 && triggers[0] === "workflow_call" &&
+      /^actions\/checkout@[a-f0-9]{40}$/.test(checkout?.uses) &&
+      checkout.with?.repository === "${{ job.workflow_repository }}" &&
+      checkout.with.ref === "${{ job.workflow_sha }}" &&
+      checkout.with["persist-credentials"] === "false" &&
+      report?.run === "node .github/scripts/record-deployment.js";
+  }
+  return deploymentCallers.has(repo) &&
+    record.uses === "VanillaIceCube/infrastructure/" + deploymentReport + "@main" &&
+    triggers.length === 2 && Object.hasOwn(events, "workflow_dispatch") &&
+    isDeepStrictEqual(events.workflow_run, { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] });
+}
+
+function changedGrants(base, proposed, file, retiredCodeql, repository) {
   const approved = base === null ? new Map() : effectiveWrites(base, true);
   if (retiredCodeql && file === codeqlAlerts) {
     for (const job of codeqlUploadJobs(retiredCodeql, proposed, base)) {
@@ -166,6 +191,10 @@ function changedGrants(base, proposed, file, retiredCodeql) {
       writes.add("security-events");
       approved.set(job, writes);
     }
+  }
+  // The reviewed reporting job and its callers need this grant on first adoption.
+  if (base === null && file === deploymentReport && deploymentReportingJob(proposed, repository)) {
+    approved.set("record", new Set(["deployments"]));
   }
   const errors = [];
   for (const [job, writes] of effectiveWrites(proposed, false)) {
@@ -217,7 +246,7 @@ function compareCommits(base, head, root = process.cwd()) {
     }
     const baseSource = before.has(file) ? read(before.get(file)) : null;
     const transfer = retiredCodeql && file === codeqlAlerts;
-    errors.push(...changedGrants(baseSource, proposed, file, transfer ? read(retiredCodeql) : null));
+    errors.push(...changedGrants(baseSource, proposed, file, transfer ? read(retiredCodeql) : null, process.env.GITHUB_REPOSITORY));
   }
   return errors;
 }
