@@ -292,9 +292,12 @@ class ContractTests(unittest.TestCase):
         config = root / "deploy/production/app.json"
         config.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "deploy/production/app.json", config)
+        deployed_workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+            encoding="utf-8"
+        )
+        workflow_header, _, _ = deployed_workflow.partition("    steps:\n")
         (source / "workflow.yml").write_text(
-            "name: Deploy\njobs:\n  build-and-deploy:\n"
-            "    if: __DEPLOY_CONDITION__\n    steps:\n"
+            f"{workflow_header}    steps:\n"
             f"      - uses: docker/login-action@{'b' * 40}\n"
             "__BEGIN_DEPLOYMENT_EVIDENCE__\n"
             "      - name: Upload release image evidence\n"
@@ -304,20 +307,33 @@ class ContractTests(unittest.TestCase):
         builder.check_parity(root, source_root, sync=True)
         return root, source_root
 
-    def test_consumer_without_reporting_uses_the_original_deploy_gate(self):
+    def test_deployment_reporting_only_controls_evidence_upload(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
-            disabled = Path(directory) / "no-reporting"
-            app_path = disabled / "deploy/production/app.json"
-            app_path.parent.mkdir(parents=True)
-            config = json.loads((root / "deploy/production/app.json").read_text())
+            app_path = root / "deploy/production/app.json"
+            config = json.loads(app_path.read_text(encoding="utf-8"))
             config["workflow"].pop("deployment_records", None)
-            app_path.write_text(json.dumps(config))
-            builder.check_parity(disabled, source_root, sync=True)
-            builder.check_parity(disabled, source_root)
-            workflow = (disabled / ".github/workflows/ci-deploy.yml").read_text()
-            self.assertIn("if: github.ref == 'refs/heads/env-prod'\n", workflow)
-            self.assertNotIn("Upload release image evidence", workflow)
+            workflow_path = root / ".github/workflows/ci-deploy.yml"
+            for reporting in (
+                {},
+                {"deployment_records": False},
+                {"deployment_records": True},
+            ):
+                with self.subTest(reporting=reporting):
+                    app = config | {"workflow": config["workflow"] | reporting}
+                    app_path.write_text(json.dumps(app), encoding="utf-8")
+                    builder.check_parity(root, source_root, sync=True)
+                    workflow = workflow_path.read_text(encoding="utf-8")
+                    self.assertIn(
+                        "    if: github.ref == 'refs/heads/env-prod'"
+                        " && github.actor == github.repository_owner"
+                        " && github.triggering_actor == github.repository_owner\n",
+                        workflow,
+                    )
+                    self.assertEqual(
+                        "Upload release image evidence" in workflow,
+                        reporting.get("deployment_records", False),
+                    )
 
     def test_sync_leaves_the_app_reporting_caller_owned_by_the_app(self):
         with tempfile.TemporaryDirectory() as directory:

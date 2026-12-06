@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build-and-deploy:
-    if: __DEPLOY_CONDITION__
+    if: github.ref == 'refs/heads/env-prod' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
