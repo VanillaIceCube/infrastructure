@@ -184,7 +184,7 @@ jobs:
         shell: bash
         run: node .github/scripts/run-release-consumer-tests.js 2>&1 | tee "$RUNNER_TEMP/release-tests.log"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.filter.outputs.automation == 'true'
         with:
           node-version-file: .github/package.json
@@ -262,7 +262,7 @@ jobs:
       - name: Require a Node version in the frontend manifest
         run: jq -e '.engines.node | strings | test("\\S") and (test("[\r\n]") | not)' package.json
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: subject/frontend/package.json
           cache: "npm"
@@ -379,7 +379,7 @@ jobs:
           persist-credentials: false
           path: subject
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: subject/frontend/package.json
 
