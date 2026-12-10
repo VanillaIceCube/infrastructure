@@ -16,14 +16,17 @@ Infrastructure owns the gateway configuration and host launcher. The app repos o
 | `notoli_backend_private` | `172.30.88.0/29` | `172.30.88.2` is the backend’s sole trusted proxy. The backend uses `172.30.88.3`. |
 | `notoli_default` | `172.18.0.0/16` | Notoli frontend traffic |
 | `macromapper-ingress` | `172.20.0.0/16` | `172.20.0.3` is MacroMapper’s trusted proxy. |
+| `mera-mera-no-mi-chest-ingress` | `172.31.240.0/24` | `172.31.240.2` is Sabo’s trusted proxy. |
 
-Each [vhost](nginx/vhosts/) selects its frontend and backend. MacroMapper gives API requests 120 seconds for meal estimation. Both hosts use the same browser, static, discovery and MCP [routes](nginx/helpers/app-routes.conf) and [private response policy](nginx/helpers/private-backend.conf).
+Each [vhost](nginx/vhosts/) selects its frontend and backend. MacroMapper gives API requests 120 seconds for meal estimation. All three hosts use the same browser, static, discovery and MCP [routes](nginx/helpers/app-routes.conf) and [private response policy](nginx/helpers/private-backend.conf).
 
 [Header configuration](nginx/helpers/headers.conf) overwrites forwarded client and scheme headers. [TLS configuration](nginx/helpers/tls.conf) uses the operator’s origin certificates. Backend services have no host-published port. Adding an app requires reviewing its exact routes, hostnames, network membership, trust boundaries, resource capacity and independent deployment.
 
 <a id="host-preparation"></a>
 
 ## 🔧 Host preparation
+
+For Sabo, provision the external ingress network and the separate `mera-mera-no-mi-chest_default` egress network first. Update the Notoli and MacroMapper release allowlists before attaching the gateway to the new network. Confirm that `sabo.judeandrewalaba.com` selects the Sabo virtual host at the origin before publishing the proxied DNS record. The existing wildcard certificate covers that hostname. Launch Mera after the route and DNS are ready.
 
 First-time provisioning requires separate operator authorization. Confirm the designated host operator and approved work in the [owner's authorization record](https://github.com/VanillaIceCube/JudeAndrewAlabaInfrastructure/issues/4) before creating host paths, networks or credentials. An `env-prod` promotion launches the gateway on the prepared host.
 
@@ -66,4 +69,4 @@ docker compose config --quiet
 RUNNER_TEMP=/tmp node --test .github/tests/integration/gateway.test.js
 ```
 
-The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. On the prepared host with both applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.
+The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. On the prepared host with all three applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.

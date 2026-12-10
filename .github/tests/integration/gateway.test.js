@@ -8,6 +8,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const notoli = 'notoli.judeandrewalaba.com';
 const macromapper = 'macromapper.judeandrewalaba.com';
+const sabo = 'sabo.judeandrewalaba.com';
 function docker(...args) {
   return execFileSync('docker', args, { encoding: 'utf8', timeout: 120_000 }).trim();
 }
@@ -108,7 +109,7 @@ test('gateway configuration, forwarding and exact proxy trust', async t => {
   });
 
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=ci.invalid',
-    '-addext', `subjectAltName=DNS:${notoli},DNS:${macromapper}`, '-days', '1', '-keyout', path.join(root, 'origin.key'),
+    '-addext', `subjectAltName=DNS:${notoli},DNS:${macromapper},DNS:${sabo}`, '-days', '1', '-keyout', path.join(root, 'origin.key'),
     '-out', path.join(root, 'origin.pem')], { stdio: 'pipe' });
   const archive = path.join(root, 'source.tar');
   const staged = path.join(root, 'config');
@@ -153,19 +154,24 @@ test('gateway configuration, forwarding and exact proxy trust', async t => {
   const front = network('front');
   const backend = network('backend', '--subnet', '172.30.88.0/29');
   const macro = network('macromapper');
+  const mera = network('sabo');
   const observer = path.join(root, 'observer.conf');
   fs.writeFileSync(observer, 'server { listen 80; listen 8000; location / { default_type text/plain; add_header Cache-Control public; ' +
     'return 200 "$server_port|$remote_addr|$http_x_forwarded_for|$http_x_real_ip|' +
     '$http_x_forwarded_proto|$http_forwarded|$http_x_forwarded_host|$host|$request_uri"; } }');
   function mount(src, dst) { return 'type=bind,src=' + src + ',dst=' + dst + ',readonly'; }
   const mounts = proxy.volumes.flatMap(v => ['--mount', mount(v.source, v.target)]);
-  const ingress = container('--network', front, '--network-alias', notoli, '--network-alias', macromapper, ...mounts, proxy.image);
+  const ingress = container('--network', front, '--network-alias', notoli, '--network-alias', macromapper,
+    '--network-alias', sabo, ...mounts, proxy.image);
   const trustedIp = proxy.networks.notoli_backend.ipv4_address;
   docker('network', 'connect', '--ip', trustedIp, backend, ingress);
   docker('network', 'connect', macro, ingress);
+  assert.equal(proxy.networks.sabo.ipv4_address, '172.31.240.2');
+  docker('network', 'connect', mera, ingress);
   docker('start', ingress);
   for (const [net, alias] of [[front, 'notoli-frontend'], [backend, 'notoli-backend'],
-    [macro, 'macromapper-frontend'], [macro, 'macromapper-backend']]) {
+    [macro, 'macromapper-frontend'], [macro, 'macromapper-backend'],
+    [mera, 'mera-mera-no-mi-chest-frontend'], [mera, 'mera-mera-no-mi-chest-backend']]) {
     const upstream = container('--network', net, '--network-alias', alias, '--mount',
       mount(observer, '/etc/nginx/conf.d/default.conf'), proxy.image);
     docker('start', upstream);
@@ -177,8 +183,10 @@ test('gateway configuration, forwarding and exact proxy trust', async t => {
   const headers = ['X-Forwarded-For: 198.51.100.17', 'X-Real-IP: 198.51.100.17', 'Forwarded: for=198.51.100.17',
     'X-Forwarded-Host: untrusted.invalid', 'X-Forwarded-Proto: http'].flatMap(header => ['--header', header]);
   const macroPeer = address(ingress, macro);
+  const saboPeer = address(ingress, mera);
   for (const [domain, frontendPeer, backendPeer] of [
     [notoli, address(ingress, front), trustedIp], [macromapper, macroPeer, macroPeer],
+    [sabo, saboPeer, saboPeer],
   ]) {
     for (const [url, port, cache] of [
       ['/', '80', 'public'], ['/settings?tab=profile', '80', 'public'],

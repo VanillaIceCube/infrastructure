@@ -16,6 +16,8 @@ services:
       notoli_frontend:
       macromapper:
         ipv4_address: 172.20.0.3
+      sabo:
+        ipv4_address: 172.31.240.2
     logging:
       driver: json-file
       options:
@@ -31,3 +33,6 @@ networks:
   macromapper:
     external: true
     name: macromapper-ingress
+  sabo:
+    external: true
+    name: mera-mera-no-mi-chest-ingress
