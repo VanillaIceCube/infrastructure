@@ -53,7 +53,7 @@ test("the local proxy overwrites client headers and Uvicorn leaves proxy trust t
   fs.writeFileSync(hotswap, 'CMD ["uvicorn", "config.asgi:application"]');
   assert.throws(() => checkLocalProxy(directory), /Dockerfile.hotswap/);
   fs.writeFileSync(hotswap, uvicorn);
-  fs.writeFileSync(backend, uvicorn.replace("]", ', "--forwarded-allow-ips=*"]'));
+  fs.writeFileSync(backend, 'CMD ["uvicorn", "config.asgi:application", "--no-proxy-headers", "--forwarded-allow-ips=*"]');
   assert.throws(() => checkLocalProxy(directory), /leave proxy trust to Django/);
   fs.writeFileSync(backend, "# " + uvicorn);
   assert.throws(() => checkLocalProxy(directory), /missing its CMD/);
