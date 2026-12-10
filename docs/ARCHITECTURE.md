@@ -2,7 +2,7 @@
 
 <a id="infrastructure-architecture"></a>
 
-Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine used by FullStackTemplate, Notoli and MacroMapper, and the CI gates those repositories call. Each application owns its services, data, credentials, production Compose file and readiness policy. AgentHub owns the AI reviewers and the workflows that turn security alerts into issues.
+Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine, and the CI gates used by FullStackTemplate, Notoli, MacroMapper and Mera Mera no Mi Chest. Each application owns its services, data, credentials, production Compose file and readiness policy. AgentHub owns the AI reviewers and the workflows that turn security alerts into issues.
 
 Each repository owns its `triage-project.yml` issue triggers and project credential. Infrastructure’s reusable workflow runs the `judeverse-project` composite action from the same commit to add the triggering issue to the shared board. [Project intake setup](SETUP.md#judeverse-project-intake)
 

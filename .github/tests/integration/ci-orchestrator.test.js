@@ -18,8 +18,8 @@ const shared = (repo, file) => owner + repo + "/.github/workflows/" + file + ".y
 
 test("required check profiles keep application parity and retire only the old app Auto Merge context", () => {
   const expected = requiredContexts("fullstack-template");
-  for (const repo of ["notoli", "macromapper"]) assert.deepEqual(requiredContexts(repo), expected);
-  for (const repository of ["infrastructure", "agent-hub", "fullstack-template", "notoli", "macromapper"]) {
+  for (const repo of ["notoli", "macromapper", "mera-mera-no-mi-chest"]) assert.deepEqual(requiredContexts(repo), expected);
+  for (const repository of ["infrastructure", "agent-hub", "fullstack-template", "notoli", "macromapper", "mera-mera-no-mi-chest"]) {
     const contexts = requiredContexts(repository);
     assert.equal(new Set(contexts).size, contexts.length);
     for (const name of ["Required CI", "Dependabot Policy", "Secret scan / Gitleaks", "CodeQL / CodeQL Results", ...reviews]) {
