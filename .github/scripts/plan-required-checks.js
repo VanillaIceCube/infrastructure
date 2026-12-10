@@ -9,6 +9,7 @@ const repositoryProfiles = {
   "fullstack-template": "application",
   notoli: "application",
   macromapper: "application",
+  "mera-mera-no-mi-chest": "application",
 };
 
 function requiredContexts(repository) {

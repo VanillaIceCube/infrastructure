@@ -9,7 +9,12 @@ const workflows = ".github/workflows";
 const oldCodeqlGate = workflows + "/gate-codeql.yml";
 const codeqlAlerts = workflows + "/alert-codeql.yml";
 const deploymentReport = workflows + "/ci-record-deployment.yml";
-const deploymentCallers = new Set(["vanillaicecube/fullstack-template", "vanillaicecube/macromapper", "vanillaicecube/notoli"]);
+const deploymentCallers = new Set([
+  "vanillaicecube/fullstack-template",
+  "vanillaicecube/macromapper",
+  "vanillaicecube/mera-mera-no-mi-chest",
+  "vanillaicecube/notoli",
+]);
 const actions = ".github/actions";
 const scripts = ".github/scripts";
 const tests = ".github/tests";

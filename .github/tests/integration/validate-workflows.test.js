@@ -134,7 +134,7 @@ test("new deployment write access is confined to Infrastructure and its reportin
   assert.deepEqual(compare(provider, "infrastructure"), []);
   assert.deepEqual(changedGrants(provider, YAML.stringify(production), file, null, "VanillaIceCube/infrastructure"), []);
   assert.match(compare(production, "infrastructure").join("\n"), /requests deployments: write outside the trusted base grant/);
-  for (const repo of ["fullstack-template", "macromapper", "notoli"]) {
+  for (const repo of ["fullstack-template", "macromapper", "mera-mera-no-mi-chest", "notoli"]) {
     assert.deepEqual(compare(caller, repo), []);
   }
   for (const missing of ["actions", "contents"]) {

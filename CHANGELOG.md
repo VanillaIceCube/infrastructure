@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-09
+
+### Changed
+
+- The required-check planner and deployment-report workflow validator recognize Mera Mera no Mi Chest as an application.
+
 ## 2026-12-06
 
 ### Added

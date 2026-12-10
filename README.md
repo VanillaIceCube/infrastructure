@@ -5,6 +5,7 @@
 This repository provides the Docker ingress, Nginx routing, and versioned
 release standard for applications on `judeandrewalaba.com`, including Notoli
 and MacroMapper. Each application owns its own backend, data, and releases.
+[Mera Mera no Mi Chest](https://github.com/VanillaIceCube/mera-mera-no-mi-chest) uses the shared application CI and required checks.
 
 ## ✨ Features
 
