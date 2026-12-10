@@ -53,6 +53,8 @@ Each remote parity check resolves Infrastructure's `main` once and verifies all 
 
 Write standalone programs, action implementations and tests under `.github/` in JavaScript (`.js`). YAML declares workflows, permissions, step order and short runner commands. Markdown documents contracts, JSON stores package metadata and fixtures, and `dependabot.yml` configures updates. The gateway and application release programs invoked by CI live in their Python directories above. [GitHub setup](SETUP.md)
 
+Infrastructure owns the local Compose network, Nginx forwarding and backend launch checks in [validate-repository.js](../.github/scripts/validate-repository.js). Each application tests how Django handles requests from trusted and untrusted peers.
+
 Each app owns its deployment reporting triggers in `.github/workflows/ci-record-deployment.yml`. The caller invokes [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml) and [reporter](../.github/scripts/record-deployment.js), which record completed Actions attempts in the calling repository.
 
 In Infrastructure, the reusable workflow also listens for completed gateway attempts and accepts owner-verified rollback reports. It records the host's verified Nginx digest and readiness results. [Gateway Deployment records](../gateway/README.md#github-deployment-records)

@@ -28,6 +28,8 @@ The applications and Infrastructure call the same lint and test gates. The requi
 
 Inside a shared job, `job.workflow_sha` selects the revision containing its scripts and actions. Jobs that need both checkouts put the calling repository in `subject/`. CodeQL analysis and Gitleaks run on the caller. The application keeps its test suites, trigger policy and secrets. [GitHub workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#example-usage-of-job-context-workflow-identity)
 
+The [application validator](../.github/scripts/validate-repository.js) reads the rendered local Compose configuration for each app. The backend and proxy must have distinct addresses in the private subnet. The network, gateway and broadcast addresses are reserved. Check Nginx and the backend Dockerfiles together when changing how the app handles forwarded headers.
+
 ### Migration and rollback
 
 The four external `triage-project.yml` callers use `VanillaIceCube/infrastructure/.github/workflows/triage-project.yml@main` and pass `JUDEVERSE_PROJECT_TOKEN`. This workflow also handles Infrastructure’s own issue events. It checks out its resolved Infrastructure commit and runs the local `judeverse-project` action.

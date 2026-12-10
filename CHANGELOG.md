@@ -6,7 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- CI now checks the local backend and proxy addresses, Nginx headers and Uvicorn flags across all JudeVerse applications.
 - The required-check planner and deployment-report workflow validator recognize Mera Mera no Mi Chest as an application.
+
+### Removed
+
+- Removed PyYAML from the development environment. The shared checks use the existing JavaScript YAML parser and Docker Compose.
 
 ## 2026-12-06
 
