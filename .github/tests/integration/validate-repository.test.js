@@ -30,18 +30,33 @@ test("the local proxy overwrites client headers and Uvicorn leaves proxy trust t
   const docker = path.join(directory, "backend/docker");
   fs.mkdirSync(docker, { recursive: true });
   const nginx = path.join(directory, "deploy/nginx.conf");
-  const config = [
+  const headers = [
     "proxy_set_header X-Forwarded-Proto $scheme;",
     "proxy_set_header X-Forwarded-For $remote_addr;",
+  ].join("\n");
+  const routes = [
     "location ^~ /static/admin/ { proxy_pass http://backend:8000; }",
     "location ^~ /static/rest_framework/ { proxy_pass http://backend:8000; }",
   ].join("\n");
+  const config = ["server {", headers, routes, "}"].join("\n");
   const backend = path.join(docker, "Dockerfile");
   const hotswap = path.join(docker, "Dockerfile.hotswap");
   const uvicorn = 'CMD ["uvicorn", "config.asgi:application", "--no-proxy-headers"]';
   fs.writeFileSync(backend, uvicorn);
   fs.writeFileSync(hotswap, 'CMD ["python", "manage.py", "runserver"]');
   fs.writeFileSync(nginx, config);
+  assert.doesNotThrow(() => checkLocalProxy(directory));
+  const api = "proxy_pass http://backend:8000;";
+  for (const misplaced of [
+    ["server {", routes, "location / {", headers, "}", "}"],
+    ["server {", headers, "}", "server {", routes, "}"],
+    ["server {", headers, routes, "location /api/ { proxy_set_header Host $host;", api, "}", "}"],
+    ["server {", headers, routes, "location /api/ {", headers, "proxy_set_header X-Forwarded-For $http_x_forwarded_for;", api, "}", "}"],
+  ]) {
+    fs.writeFileSync(nginx, misplaced.join("\n"));
+    assert.throws(() => checkLocalProxy(directory), /Nginx must set/);
+  }
+  fs.writeFileSync(nginx, ["server {", headers, routes, "location /api/ {", headers, api, "}", "}"].join("\n"));
   assert.doesNotThrow(() => checkLocalProxy(directory));
   for (const header of ["$http_x_forwarded_proto", "$proxy_add_x_forwarded_for"]) {
     fs.writeFileSync(nginx, config + "\nproxy_set_header X-Test " + header + ";");

@@ -98,13 +98,38 @@ function checkLocalPolicy(model, development) {
   }
 }
 
+function checkBackendHeaders(proxy) {
+  // The local template uses server blocks with flat locations. Ignore braces in env placeholders.
+  const source = proxy.replace(/\$\{LOCAL_\w+\}/g, "local");
+  const headers = (block) => [...block.matchAll(/\bproxy_set_header\s+(\S+)\s+([^;]+);/gi)];
+  let checked = 0;
+  for (const server of source.matchAll(/\bserver\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)) {
+    const inherited = headers(server[1].replace(/\{[^{}]*\}/g, ""));
+    for (const location of server[1].matchAll(/\blocation\s+([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/\bproxy_pass\s+http:\/\/backend:8000\b/.test(location[2])) continue;
+      // Any proxy_set_header in a location replaces the entire inherited set.
+      const local = headers(location[2]);
+      const effective = local.length ? local : inherited;
+      for (const [name, value] of [["x-forwarded-for", "$remote_addr"], ["x-forwarded-proto", "$scheme"]]) {
+        const matches = effective.filter((header) => header[1].toLowerCase() === name);
+        if (matches.length !== 1 || matches[0][2].trim() !== value) {
+          throw new Error("Nginx must set " + name + " to " + value + " in " + location[1].trim());
+        }
+      }
+      checked++;
+    }
+  }
+  if (!checked || checked !== [...source.matchAll(/\bproxy_pass\s+http:\/\/backend:8000\b/g)].length) {
+    throw new Error("Nginx backend routes must be in standalone server locations");
+  }
+}
+
 function checkLocalProxy(directory = ".") {
   const proxy = fs.readFileSync(path.join(directory, "deploy/nginx.conf"), "utf8").replace(/#.*$/gm, "");
-  if (proxy.includes("$http_x_forwarded_proto") || proxy.includes("$proxy_add_x_forwarded_for") ||
-      !proxy.includes("proxy_set_header X-Forwarded-For $remote_addr;") ||
-      !proxy.includes("proxy_set_header X-Forwarded-Proto $scheme;")) {
-    throw new Error("Nginx must replace forwarded headers with the local client address and scheme");
+  if (proxy.includes("$http_x_forwarded_proto") || proxy.includes("$proxy_add_x_forwarded_for")) {
+    throw new Error("Nginx must not trust client-supplied forwarded headers");
   }
+  checkBackendHeaders(proxy);
   for (const file of ["backend/docker/Dockerfile", "backend/docker/Dockerfile.hotswap"]) {
     const source = fs.readFileSync(path.join(directory, file), "utf8");
     const command = source.replace(/\\\r?\n/g, " ").split(/\r?\n/).findLast((line) => /^\s*CMD\s/i.test(line));
