@@ -1,6 +1,7 @@
 // Validate workflows, scripts, Compose models and the application release guide locally.
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const { isIPv4 } = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const YAML = require("yaml");
@@ -27,6 +28,28 @@ function checkWhitespace() {
     run("git", ["show", "--format=", "--check", "HEAD", "--"]);
   }
   run("git", ["diff", "--check", "HEAD", "--"]);
+}
+
+function ipv4Number(address) {
+  if (!isIPv4(address)) throw new Error("Expected a fixed IPv4 address, got " + address);
+  return address.split(".").reduce((value, octet) => value * 256 + Number(octet), 0);
+}
+
+function checkPrivateAddresses(subnet, backend, proxy) {
+  const match = /^([^/]+)\/(\d{1,2})$/.exec(subnet);
+  if (!match || Number(match[2]) > 32) throw new Error("Invalid backend_private subnet");
+  const network = ipv4Number(match[1]);
+  const size = 2 ** (32 - Number(match[2]));
+  if (network % size !== 0) throw new Error("Misaligned backend_private subnet");
+  const broadcast = network + size - 1;
+  for (const address of [backend, proxy]) {
+    const ip = ipv4Number(address);
+    // Compose reserves the first host for its gateway.
+    if (ip <= network + 1 || ip >= broadcast) {
+      throw new Error(address + " is outside the usable backend_private range");
+    }
+  }
+  if (backend === proxy) throw new Error("Backend and proxy must have distinct addresses");
 }
 
 function checkLocalPolicy(model, development) {
@@ -62,6 +85,11 @@ function checkLocalPolicy(model, development) {
     throw new Error("Only the standalone proxy may bridge frontend and backend networks");
   }
   const address = proxy.networks.backend_private.ipv4_address;
+  checkPrivateAddresses(
+    model.networks.backend_private.ipam?.config?.[0]?.subnet,
+    backend.networks.backend_private.ipv4_address,
+    address,
+  );
   if (!address || env.DJANGO_TRUSTED_PROXY_IPS !== address) throw new Error("Backend trust must match the exact standalone proxy address");
   const origin = proxy.environment.LOCAL_HTTPS_ORIGIN;
   const names = ["DJANGO_FRONTEND_BASE_URL", "DJANGO_MCP_BASE_URL", "DJANGO_CORS_ALLOWED_ORIGINS", "DJANGO_CSRF_TRUSTED_ORIGINS"];
@@ -70,8 +98,48 @@ function checkLocalPolicy(model, development) {
   }
 }
 
-function checkLocalStaticRoutes() {
-  const proxy = fs.readFileSync("deploy/nginx.conf", "utf8");
+function checkBackendHeaders(proxy) {
+  // The local template uses server blocks with flat locations. Ignore braces in env placeholders.
+  const source = proxy.replace(/\$\{LOCAL_\w+\}/g, "local");
+  const headers = (block) => [...block.matchAll(/\bproxy_set_header\s+(\S+)\s+([^;]+);/gi)];
+  let checked = 0;
+  for (const server of source.matchAll(/\bserver\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)) {
+    const inherited = headers(server[1].replace(/\{[^{}]*\}/g, ""));
+    for (const location of server[1].matchAll(/\blocation\s+([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/\bproxy_pass\s+http:\/\/backend:8000\b/.test(location[2])) continue;
+      // Any proxy_set_header in a location replaces the entire inherited set.
+      const local = headers(location[2]);
+      const effective = local.length ? local : inherited;
+      for (const [name, value] of [["x-forwarded-for", "$remote_addr"], ["x-forwarded-proto", "$scheme"]]) {
+        const matches = effective.filter((header) => header[1].toLowerCase() === name);
+        if (matches.length !== 1 || matches[0][2].trim() !== value) {
+          throw new Error("Nginx must set " + name + " to " + value + " in " + location[1].trim());
+        }
+      }
+      checked++;
+    }
+  }
+  if (!checked || checked !== [...source.matchAll(/\bproxy_pass\s+http:\/\/backend:8000\b/g)].length) {
+    throw new Error("Nginx backend routes must be in standalone server locations");
+  }
+}
+
+function checkLocalProxy(directory = ".") {
+  const proxy = fs.readFileSync(path.join(directory, "deploy/nginx.conf"), "utf8").replace(/#.*$/gm, "");
+  if (proxy.includes("$http_x_forwarded_proto") || proxy.includes("$proxy_add_x_forwarded_for")) {
+    throw new Error("Nginx must not trust client-supplied forwarded headers");
+  }
+  checkBackendHeaders(proxy);
+  for (const file of ["backend/docker/Dockerfile", "backend/docker/Dockerfile.hotswap"]) {
+    const source = fs.readFileSync(path.join(directory, file), "utf8");
+    const command = source.replace(/\\\r?\n/g, " ").split(/\r?\n/).findLast((line) => /^\s*CMD\s/i.test(line));
+    if (!command) throw new Error(file + " is missing its CMD");
+    if (file.endsWith(".hotswap") && command.includes('"runserver"') && !command.includes("uvicorn")) continue;
+    if (!command.includes("--no-proxy-headers") || command.includes("--proxy-headers") ||
+        command.includes("--forwarded-allow-ips")) {
+      throw new Error(file + " must leave proxy trust to Django");
+    }
+  }
   for (const prefix of ["/static/admin/", "/static/rest_framework/"]) {
     const location = new RegExp("^\\s*location\\s+\\^~\\s+" + prefix + "\\s*\\{([^{}]*)\\}", "m").exec(proxy);
     if (!location || !/^\s*proxy_pass\s+http:\/\/backend:8000\s*;/m.test(location[1])) {
@@ -153,7 +221,7 @@ function main() {
   try {
     checkSyntax(temporary);
     checkCompose(temporary);
-    checkLocalStaticRoutes();
+    checkLocalProxy();
     checkReleaseDocumentation();
     checkWhitespace();
   } finally {
@@ -164,4 +232,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { checkReleaseDocumentation };
+module.exports = { checkLocalProxy, checkPrivateAddresses, checkReleaseDocumentation };

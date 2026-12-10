@@ -28,7 +28,11 @@ TARGETS = {
     "/etc/nginx/conf.d": "gateway/nginx/vhosts",
     "/etc/nginx/helpers": "gateway/nginx/helpers",
 }
-DOMAINS = ("notoli.judeandrewalaba.com", "macromapper.judeandrewalaba.com")
+APP_DOMAINS = {
+    "notoli": "notoli.judeandrewalaba.com",
+    "macromapper": "macromapper.judeandrewalaba.com",
+    "mera-mera-no-mi-chest": "sabo.judeandrewalaba.com",
+}
 
 
 class ReleaseError(RuntimeError):
@@ -189,6 +193,7 @@ def validate_gateway_compose(model, directory, certificate_directory):
         "notoli_backend": "notoli_backend_private",
         "notoli_frontend": "notoli_default",
         "macromapper": "macromapper-ingress",
+        "sabo": "mera-mera-no-mi-chest-ingress",
     }
     require(set(networks) == set(expected_network_names), "Network policy drift")
     for network_key, expected_name in expected_network_names.items():
@@ -205,6 +210,7 @@ def validate_gateway_compose(model, directory, certificate_directory):
         "notoli_backend": {"ipv4_address": "172.30.88.2"},
         "notoli_frontend": None,
         "macromapper": {"ipv4_address": "172.20.0.3"},
+        "sabo": {"ipv4_address": "172.31.240.2"},
     }
     require(proxy["networks"] == expected_proxy_networks, "Proxy trust/address drift")
 
@@ -251,7 +257,8 @@ def validate_gateway_compose(model, directory, certificate_directory):
             )
     vhosts = {p.name for p in (directory / "gateway/nginx/vhosts").glob("*.conf")}
     require(
-        vhosts == {"00-notoli.conf", "10-macromapper.conf"}, "Unexpected gateway vhost"
+        vhosts == {"00-notoli.conf", "10-macromapper.conf", "20-sabo.conf"},
+        "Unexpected gateway vhost",
     )
 
     allowed_proxy_fields = {
@@ -303,7 +310,7 @@ def health_once(domains, ca):
                 ("/", 200, "html", None),
                 ("/api/notifications/", 401, "api", None),
             ]
-            if domain == DOMAINS[0]:
+            if domain == APP_DOMAINS["notoli"]:
                 rules += [
                     (
                         "/.well-known/oauth-authorization-server",
@@ -462,8 +469,7 @@ def deploy(archive, checksum, identity):
     require(certificate_identity(certs) == certificates, "Certificates changed")
     members = check_host.verify(allow_missing_apps=True)
     domains = []
-    for domain in DOMAINS:
-        app = domain.split(".")[0]
+    for app, domain in APP_DOMAINS.items():
         services = {app + "-backend", app + "-frontend"}
         if services & members:
             require(

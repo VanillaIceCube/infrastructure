@@ -135,10 +135,15 @@ class ContractTests(unittest.TestCase):
         self.assertLessEqual(set(policy["addresses"]), set(policy["networks"]))
         allowed = set(policy.get("allowed_networks", policy["networks"]))
         self.assertLessEqual(set(policy["networks"]), allowed)
-        if release.APP in {"notoli", "macromapper"}:
+        if release.APP in {"notoli", "macromapper", "mera-mera-no-mi-chest"}:
             self.assertEqual(
                 allowed,
-                {"notoli_backend_private", "notoli_default", "macromapper-ingress"},
+                {
+                    "notoli_backend_private",
+                    "notoli_default",
+                    "macromapper-ingress",
+                    "mera-mera-no-mi-chest-ingress",
+                },
             )
         self.assertEqual(release.DB_TARGET, builder.FIXED["DJANGO_SQLITE_PATH"])
         if release.SHARED_DATABASE:
@@ -161,6 +166,16 @@ class ContractTests(unittest.TestCase):
             )
             self.assertEqual(release.CONFIG["frontend_port_bindings"], [[]])
             self.assertNotIn("MACROMAPPER_OPENAI_API_KEY", builder.REQUIRED)
+        elif release.APP == "mera-mera-no-mi-chest":
+            self.assertEqual(release.CONFIG["domain"], "sabo.judeandrewalaba.com")
+            self.assertEqual(
+                policy["addresses"], {"mera-mera-no-mi-chest-ingress": "172.31.240.2"}
+            )
+            self.assertEqual(builder.FIXED["DJANGO_TRUSTED_PROXY_IPS"], "172.31.240.2")
+            self.assertEqual(
+                release.CONFIG["backend_required_env"],
+                ["DJANGO_TRUSTED_PROXY_IPS=172.31.240.2"],
+            )
         elif release.APP == "macromapper":
             self.assertEqual(set(policy["networks"]), {"macromapper-ingress"})
             addresses = {}

@@ -14,7 +14,7 @@ Follow FullStackTemplate’s rollout policy for shared changes. Record adoption 
 
 ## 🔗 Shared CI for applications
 
-The applications and Infrastructure call the same lint and test gates. The required `application` input selects the jobs. The three app callers pass `true`, and Infrastructure passes `false`. Forks inherit their repository’s setting. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
+The applications and Infrastructure call the same lint and test gates. The required `application` input selects the jobs. The application callers pass `true`, and Infrastructure passes `false`. Forks inherit their repository’s setting. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
 
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
@@ -27,6 +27,8 @@ The applications and Infrastructure call the same lint and test gates. The requi
 | Dependabot follow-up | [ci-auto-merge.yml](../.github/workflows/ci-auto-merge.yml) | Validates a successful CI run, its PR head, independent checks, reviews and branch policy before requesting native auto-merge. The caller owns the `workflow_run` trigger and permissions. |
 
 Inside a shared job, `job.workflow_sha` selects the revision containing its scripts and actions. Jobs that need both checkouts put the calling repository in `subject/`. CodeQL analysis and Gitleaks run on the caller. The application keeps its test suites, trigger policy and secrets. [GitHub workflow identity](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#example-usage-of-job-context-workflow-identity)
+
+The [application validator](../.github/scripts/validate-repository.js) reads the rendered local Compose configuration for each app. The backend and proxy must have distinct addresses in the private subnet. The network, gateway and broadcast addresses are reserved. Check Nginx and the backend Dockerfiles together when changing how the app handles forwarded headers.
 
 ### Migration and rollback
 
@@ -44,11 +46,11 @@ Merge the provider change before switching callers. Preserve required check name
 
 Use the architecture guide for action and script filenames, test placement, and fixtures. Keep the caller's credential boundary visible in the workflow. [GitHub automation layout](ARCHITECTURE.md#github-automation)
 
-- **Enforcement** runs in the PR test gate when GitHub automation changes. [validate-workflows.js](../.github/scripts/validate-workflows.js) checks layout, local action reachability, workflow script references, pins and explicit permissions. Proposed write permissions are compared with the same workflow and job in the trusted base commit. On first adoption, the audit allows `deployments: write` on the reporting job in Infrastructure and its three designated app callers. The gateway workflow delegates host operations to Infrastructure’s gateway transport.
+- **Enforcement** runs in the PR test gate when GitHub automation changes. [validate-workflows.js](../.github/scripts/validate-workflows.js) checks layout, local action reachability, workflow script references, pins and explicit permissions. Proposed write permissions are compared with the same workflow and job in the trusted base commit. On first adoption, the audit allows `deployments: write` on the reporting job in Infrastructure and the designated application callers (FullStackTemplate, MacroMapper, Mera Mera no Mi Chest and Notoli). The gateway workflow delegates host operations to Infrastructure’s gateway transport.
 
 ### Main branch required checks
 
-Use the [required check profiles](../.github/config/required-checks.json) to configure GitHub Actions contexts on `main`. All five repositories use the common and reviewer profiles. FullStackTemplate, Notoli, and MacroMapper also use the application profile. Infrastructure and AgentHub each add their own checks. AgentHub selects CodeQL scope from the repository tree. Preserve the existing PR-only bypass in each ruleset.
+Use the [required check profiles](../.github/config/required-checks.json) to configure GitHub Actions contexts on `main`. All JudeVerse repositories use the common and reviewer profiles. FullStackTemplate, Notoli, MacroMapper, and Mera Mera no Mi Chest also use the application profile. Infrastructure and AgentHub each add their own checks. AgentHub selects CodeQL scope from the repository tree. Preserve the existing PR-only bypass in each ruleset.
 
 `Required CI` runs in each repository’s PR orchestrator and fails on missing, failed, cancelled, or unexpectedly skipped results. Application lint and test summaries and `CodeQL Results` validate scoped child jobs. Fork PRs run independent gates without reviewer credentials. Scheduled alerts, deployments, and the conditional standalone Code Scanning `CodeQL` status stay outside the required profiles.
 

@@ -2,7 +2,7 @@
 
 <a id="infrastructure-architecture"></a>
 
-Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine used by FullStackTemplate, Notoli and MacroMapper, and the CI gates those repositories call. Each application owns its services, data, credentials, production Compose file and readiness policy. AgentHub owns the AI reviewers and the workflows that turn security alerts into issues.
+Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine, and the CI gates used by FullStackTemplate, Notoli, MacroMapper and Mera Mera no Mi Chest. Each application owns its services, data, credentials, production Compose file and readiness policy. AgentHub owns the AI reviewers and the workflows that turn security alerts into issues.
 
 Each repository owns its `triage-project.yml` issue triggers and project credential. Infrastructure’s reusable workflow runs the `judeverse-project` composite action from the same commit to add the triggering issue to the shared board. [Project intake setup](SETUP.md#judeverse-project-intake)
 
@@ -27,7 +27,7 @@ A request comes through Cloudflare to the gateway. Nginx selects a virtual host 
 | --- | --- |
 | [gateway/](../gateway/README.md) | Keep host preparation, promotion and operator checks in the gateway guide. The root Compose file mounts the configuration below read-only. |
 | [gateway/nginx/](../gateway/nginx/nginx.conf) | Put process-wide and HTTP-wide directives in `nginx.conf`, including log format and the include that loads the virtual hosts. |
-| [gateway/nginx/vhosts/](../gateway/nginx/vhosts/) | Add a numbered `NN-app.conf` for a served hostname, following `00-notoli.conf` and `10-macromapper.conf`. Set the app’s upstream service names here. Keep app-specific route behavior here too, such as MacroMapper’s longer API timeout. |
+| [gateway/nginx/vhosts/](../gateway/nginx/vhosts/) | Add a numbered `NN-app.conf` for a served hostname, following `00-notoli.conf`, `10-macromapper.conf` and `20-sabo.conf`. Set the app’s upstream service names here. Keep app-specific route behavior here too, such as MacroMapper’s longer API timeout. |
 | [gateway/nginx/helpers/](../gateway/nginx/helpers/) | Put directives reused by hosts in descriptive `.conf` includes. `app-routes.conf` defines shared locations such as `/mcp`, `headers.conf` sets forwarding headers, `private-backend.conf` handles private backend responses, and `tls.conf` configures certificates. Include a new fragment from its owning server or location. |
 | [gateway/scripts/](../gateway/scripts/) | Write gateway tools as Python `.py` files with underscore-separated names. `gateway_transport.py` authorizes the run and transfers the reviewed source. `gateway_release.py` validates and starts it on the host. `check_host.py` checks network membership, addresses and port bindings. The transport explicitly uploads the host scripts, so include any new host-side dependency in that transfer. |
 
@@ -52,6 +52,8 @@ Each remote parity check resolves Infrastructure's `main` once and verifies all 
 ## ⚙️ GitHub automation
 
 Write standalone programs, action implementations and tests under `.github/` in JavaScript (`.js`). YAML declares workflows, permissions, step order and short runner commands. Markdown documents contracts, JSON stores package metadata and fixtures, and `dependabot.yml` configures updates. The gateway and application release programs invoked by CI live in their Python directories above. [GitHub setup](SETUP.md)
+
+Infrastructure owns the local Compose network, Nginx forwarding and backend launch checks in [validate-repository.js](../.github/scripts/validate-repository.js). Each application tests how Django handles requests from trusted and untrusted peers.
 
 Each app owns its deployment reporting triggers in `.github/workflows/ci-record-deployment.yml`. The caller invokes [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml) and [reporter](../.github/scripts/record-deployment.js), which record completed Actions attempts in the calling repository.
 
