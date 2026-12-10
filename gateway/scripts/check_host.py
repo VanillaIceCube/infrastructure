@@ -4,6 +4,11 @@ import argparse
 import json
 import subprocess
 
+PROXY_ADDRESSES = {
+    "notoli_backend_private": "172.30.88.2",
+    "macromapper-ingress": "172.20.0.3",
+    "mera-mera-no-mi-chest-ingress": "172.31.240.2",
+}
 NETWORKS = {
     "notoli_backend_private": (True, "172.30.88.0/29", {"notoli-backend"}),
     "notoli_default": (False, "172.18.0.0/16", {"notoli-frontend"}),
@@ -11,6 +16,11 @@ NETWORKS = {
         False,
         "172.20.0.0/16",
         {"macromapper-backend", "macromapper-frontend"},
+    ),
+    "mera-mera-no-mi-chest-ingress": (
+        False,
+        "172.31.240.0/24",
+        {"mera-mera-no-mi-chest-backend", "mera-mera-no-mi-chest-frontend"},
     ),
 }
 
@@ -43,27 +53,20 @@ def verify(allow_missing_proxy=False, allow_missing_apps=False):
         )
         if not required <= members.keys() <= expected:
             raise ValueError("Unexpected/missing route-network member")
-        if name == "notoli_backend_private":
-            if (
-                "notoli-backend" in members
-                and members["notoli-backend"]["IPv4Address"].split("/")[0]
-                != "172.30.88.3"
-            ):
-                raise ValueError("Topology invariant failed")
-            if proxy in members:
-                if members[proxy]["IPv4Address"].split("/")[0] != "172.30.88.2":
-                    raise ValueError("Topology invariant failed")
-        if name == "macromapper-ingress" and proxy in members:
-            if members[proxy]["IPv4Address"].split("/")[0] != "172.20.0.3":
-                raise ValueError("MacroMapper proxy trust address changed")
-    for name in ("notoli-backend", "macromapper-backend"):
-        if name in attached:
-            backend = inspect("container", name)
+        if name == "notoli_backend_private" and "notoli-backend" in members:
+            if members["notoli-backend"]["IPv4Address"].split("/")[0] != "172.30.88.3":
+                raise ValueError("Notoli backend address changed")
+        if name in PROXY_ADDRESSES and proxy in members:
+            if members[proxy]["IPv4Address"].split("/")[0] != PROXY_ADDRESSES[name]:
+                raise ValueError(f"Proxy trust address changed on {name}")
+        for container in apps & members.keys():
+            if not container.endswith("-backend"):
+                continue
+            backend = inspect("container", container)
             if backend["HostConfig"]["PortBindings"]:
                 raise ValueError("Backend unexpectedly exposes a host port")
             if (
-                name == "notoli-backend"
-                and "DJANGO_TRUSTED_PROXY_IPS=172.30.88.2"
+                f"DJANGO_TRUSTED_PROXY_IPS={PROXY_ADDRESSES[name]}"
                 not in backend["Config"]["Env"]
             ):
                 raise ValueError("Proxy trust changed")
