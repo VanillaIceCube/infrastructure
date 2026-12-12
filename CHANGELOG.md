@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- GitHub Deployments now keeps the latest verified app or gateway release active after a promotion or rollback. Earlier releases keep their run links and status history.
 - Dependabot can now submit a verified Nginx digest change for manual merge after the required checks and three approvals pass.
 - Gateway integration tests use a pinned curl client so Nginx images without `wget` can run the same HTTPS checks.
 
