@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Dependabot can now submit a verified Nginx digest change for manual merge after the required checks and three approvals pass.
 - Gateway integration tests use a pinned curl client so Nginx images without `wget` can run the same HTTPS checks.
 
 ## 2026-12-09

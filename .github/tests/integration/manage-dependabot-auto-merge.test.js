@@ -503,6 +503,73 @@ test("signed indirect npm updates without an update type require a reviewed lock
   await assert.rejects(h.enable(), /metadata is missing or invalid/);
 });
 
+function gatewayUpdate() {
+  const h = harness();
+  const digest = "6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3";
+  h.dependencies = [{ "dependency-name": "nginx", "dependency-type": "direct:production", "dependency-version": digest }];
+  h.files = [{
+    filename: "compose.yml", status: "modified", additions: 1, deletions: 1,
+    patch: [
+      "@@ -3,3 +3,3 @@", "   proxy:",
+      `-    image: nginx@sha256:${"a".repeat(64)}`,
+      `+    image: nginx@sha256:${digest}`,
+      "     container_name: host-ingress-proxy",
+    ].join("\n"),
+  }];
+  return h;
+}
+
+test("a signed gateway digest change needs passing checks, current approvals and a manual merge", async () => {
+  const h = gatewayUpdate();
+  assert.equal(await h.enable(), "ineligible");
+  assert.deepEqual(h.calls, []);
+  // Auto-merge can be enabled while the policy is waiting for the checks.
+  const getPull = h.github.rest.pulls.get;
+  h.github.rest.pulls.get = async () => {
+    const result = await getPull();
+    h.pr.auto_merge = { merge_method: "merge" };
+    return result;
+  };
+  assert.equal(await h.enable(), "ineligible");
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].query, /disablePullRequestAutoMerge/);
+  h.reviews[0].commit_id = "b".repeat(40);
+  await assert.rejects(h.enable(), /Missing current-head approval/);
+  h.checks.find(check => check.name === "Tests / validate").conclusion = "failure";
+  await assert.rejects(h.enable(), /Required check is not passing/);
+  assert.equal(h.calls.length, 1);
+});
+
+test("gateway digest metadata must match the only change to the pinned Compose image", async () => {
+  const h = gatewayUpdate();
+  const [file] = h.files;
+  for (const files of [
+    [], [file, { filename: "gateway/README.md" }], [{ ...file, filename: "other/compose.yml" }],
+    [{ ...file, previous_filename: "old.yml" }], [{ ...file, status: "added" }], [{ ...file, additions: 2 }],
+    [{ ...file, patch: undefined }], [{ ...file, patch: file.patch.replace("6a3df7", "123456") }],
+    [{ ...file, patch: file.patch.replace("nginx", "other") }],
+  ]) {
+    h.files = files;
+    await assert.rejects(h.enable(), /gateway digest/);
+  }
+  h.files = [file];
+  h.dependencies.push({ "dependency-name": "extra", "update-type": "version-update:semver-minor" });
+  await assert.rejects(h.enable(), /gateway digest/);
+  assert.deepEqual(h.calls, []);
+});
+
+test("malformed or misclassified gateway updates cannot qualify for automatic merge", async () => {
+  for (const metadata of [
+    { "dependency-name": "other" }, { "dependency-version": "a".repeat(63) },
+    { "dependency-type": "indirect" }, { "update-type": null }, { "update-type": "version-update:semver-patch" },
+  ]) {
+    const h = gatewayUpdate();
+    Object.assign(h.dependencies[0], metadata);
+    await assert.rejects(h.enable(), /metadata is missing or invalid|gateway digest/);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
 test("inconsistent success/in-progress checks wait for actual completion, boundedly", async () => {
   const h = harness();
   const detector = h.checks.find(check => check.name === "Tests / validate");
@@ -557,6 +624,13 @@ test("application policy requires each native reviewer check and honors the matc
   const allowed = appHarness();
   allowed.files = [{ filename: "README.md" }];
   assert.equal(await enableAutoMerge(allowed), "enabled");
+  const misplaced = appHarness();
+  const gateway = gatewayUpdate();
+  misplaced.dependencies = gateway.dependencies;
+  misplaced.files = gateway.files;
+  for (const check of misplaced.checks) check.conclusion = check.status === "completed" ? "success" : null;
+  await assert.rejects(misplaced.enable(), /gateway digest/);
+  assert.deepEqual(misplaced.calls, []);
   const missingAggregate = appHarness();
   const requirements = missingAggregate.rules[1].parameters.required_status_checks;
   requirements.splice(requirements.findIndex(check => check.context === "Required CI"), 1);

@@ -75,6 +75,8 @@ The follow-up resolves the successful CI run to its open PR into `main`. It read
 
 Dependabot can omit the update type for an indirect npm dependency. When its signed metadata gives a numeric three-part version and the diff changes only npm lockfiles, the owner can merge after the required checks and all three current-head approvals pass.
 
+Infrastructure's gateway uses a digest-only Nginx pin. For a Dependabot change to `compose.yml`, the signed commit must identify Nginx as the sole direct production dependency, omit the update type and supply the exact new SHA-256 digest. The policy verifies that only the image digest changed. After all required checks and three current-head approvals pass, the owner merges manually. Production promotion remains separate.
+
 ### Security-alert configuration contract
 
 Infrastructure schedules the feeds and supplies the caller’s `AI_REVIEW_*` settings, read credentials and optional `ROBOCOP_PARENT_ISSUE`. CodeQL scanning and ticket reconciliation run independently. Findings published after a feed is read are available on its next run. [Scheduled runs](WORKFLOWS.md#scheduled-runs) · [Caller setup](SETUP.md)
