@@ -168,6 +168,21 @@ function parseMetadata(message) {
   return JSON.parse(result.stdout);
 }
 
+function verifyGatewayDigest(repo, dependencies, files) {
+  const [file] = files;
+  const digest = dependencies[0].gatewayDigest;
+  if (repo !== "infrastructure" || dependencies.length !== 1 || !digest ||
+      files.length !== 1 || file.filename !== "compose.yml" || file.previous_filename ||
+      file.status !== "modified" || file.additions !== 1 || file.deletions !== 1) {
+    throw new Error("Expected one signed gateway digest update in Infrastructure compose.yml");
+  }
+  const edits = file.patch?.split("\n").filter(line => /^[+-]/.test(line)) ?? [];
+  const previous = /^-    image: nginx@sha256:([a-f0-9]{64})$/.exec(edits[0])?.[1];
+  if (edits.length !== 2 || !previous || previous === digest || edits[1] !== `+    image: nginx@sha256:${digest}`) {
+    throw new Error("Compose image change does not match the signed gateway digest");
+  }
+}
+
 function verifyAlerts(dependencies, alerts) {
   const normalize = (name) => name.toLowerCase().replace(/[-_.]+/g, "-");
   for (const alert of alerts) {
@@ -242,6 +257,10 @@ async function enableAutoMerge({ github, context, core, policyCheckId, expected,
     throw new Error("PR identity or head changed after check readiness validation");
   }
   const dependencies = parseMetadata(commits[0].commit.message);
+  const changesGateway = repo === "infrastructure" && paths.includes("compose.yml");
+  if (changesGateway || dependencies.some(dependency => dependency.gatewayDigest)) {
+    verifyGatewayDigest(repo, dependencies, files);
+  }
   if (dependencies.some((dependency) => dependency.indirectLockfile) &&
       (!paths.length || !paths.every((file) => /(?:^|\/)package-lock\.json$/.test(file)))) {
     throw new Error("Unclassified indirect dependency requires an npm lockfile-only diff");
@@ -254,7 +273,7 @@ async function enableAutoMerge({ github, context, core, policyCheckId, expected,
   verifyReviews(reviews, pr.head.sha, reviewerLogins);
   if (!dependencies.every((dependency) => typeof dependency.dependencyName === "string" &&
       ["version-update:semver-patch", "version-update:semver-minor"].includes(dependency.updateType))) {
-    if (pr.auto_merge) await github.graphql('mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { pullRequest { number } } }', { id: pr.node_id });
+    if (currentHead.auto_merge) await github.graphql('mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { pullRequest { number } } }', { id: pr.node_id });
     core.info("Update requires manual merge under the dependency policy.");
     return "ineligible";
   }
