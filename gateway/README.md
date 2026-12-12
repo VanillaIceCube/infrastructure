@@ -53,6 +53,8 @@ After an authorized gateway attempt completes, [Record production deployment](..
 
 For a rollback, restore the reviewed revision through the approved gateway procedure. Verify the running Nginx digest and both readiness checks, then dispatch **Record production deployment** on `main` with the restored commit and verified digest. The owner confirmation records the rollback in GitHub. Keep SSH settings at repository scope as before. [Gateway reporting decision](https://github.com/VanillaIceCube/infrastructure/issues/240)
 
+Check the [active production release](../deploy/README.md#active-production-release) after a verified launch or rollback. The shared reporter uses the gateway launch step and requires both readiness checks for a successful promotion.
+
 
 <a id="optional-mcp-contract"></a>
 

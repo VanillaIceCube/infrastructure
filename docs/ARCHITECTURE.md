@@ -59,6 +59,8 @@ Each app owns its deployment reporting triggers in `.github/workflows/ci-record-
 
 In Infrastructure, the reusable workflow also listens for completed gateway attempts and accepts owner-verified rollback reports. It records the host's verified Nginx digest and readiness results. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
 
+After recording a success, the reporter reads production deployment statuses in the calling repository and marks superseded releases inactive. The [active release](../deploy/README.md#active-production-release) follows verified activation or rollback order, independent of when the reporting workflows finish.
+
 | Location | Where to make a change |
 | --- | --- |
 | [.github/](../.github/) | Update `dependabot.yml` for ecosystems and schedules, and `package.json` with its `package-lock.json` for the Node automation environment. |

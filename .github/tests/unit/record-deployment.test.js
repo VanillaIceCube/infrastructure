@@ -45,6 +45,7 @@ function fixture(t, { repo = repository, application = app } = {}) {
   const deployments = [];
   const statuses = [];
   const settings = {
+    activatedAt: "2026-12-10T08:00:00Z", dispatchedAt: "2026-12-10T09:00:00Z",
     activation: "success", hasArtifact: true, reporting: true,
     imageNames: Object.fromEntries(Object.entries(digests).map(
       ([role, digest]) => [role, `ghcr.io/${owner.toLowerCase()}/${application}-${role}@${digest}`]
@@ -54,22 +55,36 @@ function fixture(t, { repo = repository, application = app } = {}) {
   const jsonContents = value => ({ content: Buffer.from(value).toString("base64") });
 
   function request(endpoint, { data, raw } = {}) {
+    if (endpoint === "graphql") {
+      assert.match(data.query, /environments:\["production"\]/);
+      assert.equal(data.variables.repo, repo.split("/")[1]);
+      assert.equal(data.variables.owner, owner);
+      const offset = Number(data.variables.after ?? 0);
+      const nodes = deployments.slice(offset, offset + 1).map(({ id, task }) => ({
+        databaseId: id, task, latestStatus: { state: statuses[id - 1]?.[0]?.state.toUpperCase() },
+      }));
+      const pageInfo = { hasNextPage: offset + 1 < deployments.length, endCursor: String(offset + 1) };
+      return { data: { repository: { deployments: { nodes, pageInfo } } } };
+    }
     const prefix = `repos/${repo}/`;
     assert.ok(endpoint.startsWith(prefix));
     const [route, queryString] = endpoint.slice(prefix.length).split("?");
     const query = new URLSearchParams(queryString);
     const attempt = event.workflow_run.run_attempt;
-    if (route === `actions/runs/12/attempts/${attempt}`) return run;
-    if (route === `actions/runs/12/attempts/${attempt}/jobs`) {
+    if (route === "actions/runs/48") return { created_at: settings.dispatchedAt };
+    const runId = event.workflow_run.id;
+    if (route === `actions/runs/${runId}/attempts/${attempt}`) return run;
+    if (/^actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(route)) {
+      const completed_at = settings.jobTimes?.[route] ?? settings.activatedAt;
       if (gateway) {
         return { jobs: [{ name: "deploy", steps: [
           { name: "Authorize reviewed gateway deployment", conclusion: settings.authorization },
-          { name: "Launch the gateway", conclusion: settings.activation },
+          { name: "Launch the gateway", conclusion: settings.activation, completed_at },
         ] }] };
       }
       return { jobs: settings.activation === null ? [] : [{
         name: "build-and-deploy",
-        steps: [{ name: `Activate only ${application}`, conclusion: settings.activation }],
+        steps: [{ name: `Activate only ${application}`, conclusion: settings.activation, completed_at }],
       }] };
     }
     if (route === "contents/deploy/production/app.json") {
@@ -77,21 +92,23 @@ function fixture(t, { repo = repository, application = app } = {}) {
       assert.equal(query.get("ref"), env.GITHUB_EVENT_NAME === "workflow_dispatch" ? restoredRevision : revision);
       return jsonContents(JSON.stringify({ app: application, workflow: { deployment_records: settings.reporting } }));
     }
-    if (route === "actions/runs/12/artifacts") {
+    if (route === `actions/runs/${runId}/artifacts`) {
       assert.equal(query.get("name"), `${gateway ? "gateway-release" : "release-images"}-${attempt}`);
       return { artifacts: settings.hasArtifact ? [{ id: 106, size_in_bytes: 500, expired: false }] : [] };
     }
     if (route === "actions/artifacts/106/zip") {
       assert.equal(raw, true);
-      const id = `${revision}-12-${settings.evidenceAttempt ?? attempt}`;
+      const id = `${revision}-${runId}-${settings.evidenceAttempt ?? attempt}`;
       const manifest = gateway ? { id, nginx: settings.nginx, ...settings.readiness } :
         { app: application, revision, id, ...settings.imageNames };
       return Buffer.from(JSON.stringify(manifest));
     }
+    if (/^deployments\/\d+$/.test(route)) return deployments[Number(route.split("/")[1]) - 1];
     if (route === "deployments") {
       if (data) {
         const id = deployments.length + 1;
-        const deployment = { ...data, id, url: `https://api.github.test/deployments/${id}` };
+        const deployment = { ...data, id, sha: data.ref, creator: { login: "github-actions[bot]" },
+          url: `https://api.github.test/deployments/${id}` };
         deployments.push(deployment);
         return deployment;
       }
@@ -104,6 +121,7 @@ function fixture(t, { repo = repository, application = app } = {}) {
     statuses[index] ??= [];
     if (data) {
       if (settings.failStatus) throw new Error("Interrupted GitHub status write");
+      if (settings.failInactive && data.state === "inactive") throw new Error("Interrupted retirement");
       statuses[index].unshift(data);
     }
     return statuses[index];
@@ -229,7 +247,7 @@ test("records an owner-verified rollback at the restored revision", t => {
   assert.equal(statuses[0][0].state, "success");
 });
 
-for (const application of ["notoli", "macromapper"]) {
+for (const application of ["notoli", "macromapper", "mera-mera-no-mi-chest"]) {
   test(`keeps two-image deployment records for ${application}`, t => {
     const { deployments, settings, statuses, report } = fixture(t, { repo: `VanillaIceCube/${application}`, application });
     report();
@@ -240,6 +258,122 @@ for (const application of ["notoli", "macromapper"]) {
 }
 
 const gatewayOptions = { repo: "VanillaIceCube/infrastructure" };
+
+for (const [kind, options] of [["app", {}], ["gateway", gatewayOptions]]) {
+  test(`${kind} keeps the current success through failure and cancellation, then activates a verified retry`, t => {
+    const { event, run, statuses, settings, report } = fixture(t, options);
+    report();
+    const original = statuses[0][0];
+    event.workflow_run.id = 13;
+    for (const conclusion of ["failure", "cancelled"]) {
+      run.conclusion = conclusion;
+      report();
+      assert.deepEqual(statuses[0], [original]);
+      event.workflow_run.run_attempt++;
+    }
+    run.conclusion = "success";
+    settings.activatedAt = "2026-12-10T08:30:00Z";
+    report();
+    report();
+    assert.deepEqual(statuses.map(history => history.map(status => status.state)),
+      [["inactive", "success"], ["failure"], ["error"], ["success"]]);
+    assert.equal(statuses[0][0].log_url, original.log_url);
+    assert.equal(statuses[0][0].auto_inactive, false);
+    assert.match(statuses[3][0].log_url, /13\/attempts\/3$/);
+  });
+
+  test(`${kind} orders a rollback by verification, even with late reports and replays`, t => {
+    const { env, event, deployments, statuses, settings, report } = fixture(t, options);
+    report();
+    env.GITHUB_EVENT_NAME = "workflow_dispatch";
+    event.inputs = {
+      restored_revision: restoredRevision, nginx_digest: nginx.split("@")[1],
+      restored_release: `${restoredRevision}-17-2`, restore_verified: "true",
+      backend_digest: digests.backend, frontend_digest: digests.frontend,
+    };
+    report();
+    assert.equal(deployments[1].sha, restoredRevision);
+    assert.equal(deployments[1].payload.effective_at, settings.dispatchedAt);
+    delete deployments[1].payload.effective_at; // Legacy rollback records use the original dispatch.
+    env.GITHUB_EVENT_NAME = "workflow_run";
+    report(); // Replaying the retired attempt must never revive it.
+    event.workflow_run.id = 99;
+    settings.activatedAt = "2026-12-10T08:45:00Z";
+    report();
+    assert.deepEqual(statuses.map(history => history.map(status => status.state)),
+      [["inactive", "success"], ["success"], ["inactive", "success"]]);
+
+    event.workflow_run.id = 12;
+    event.workflow_run.run_attempt = 2;
+    settings.activatedAt = "2026-12-10T10:00:00Z";
+    report();
+    env.GITHUB_EVENT_NAME = "workflow_dispatch";
+    report();
+    assert.deepEqual(statuses.map(history => history[0].state), ["inactive", "inactive", "inactive", "success"]);
+    assert.match(statuses[1][0].log_url, /runs\/48$/);
+  });
+}
+
+test("a replay repairs interrupted retirement across pages and recovers legacy activation times", t => {
+  const { event, deployments, statuses, settings, report } = fixture(t);
+  report();
+  delete deployments[0].payload.effective_at;
+  settings.jobTimes = { "actions/runs/12/attempts/1/jobs": settings.activatedAt };
+  settings.activatedAt = "2026-12-10T08:30:00Z";
+  event.workflow_run.run_attempt++;
+  settings.failInactive = true;
+  assert.throws(report, /Interrupted retirement/);
+  assert.deepEqual(statuses.map(history => history[0].state), ["success", "success"]);
+  settings.failInactive = false;
+  report();
+  report();
+  assert.deepEqual(statuses.map(history => history.map(status => status.state)), [["inactive", "success"], ["success"]]);
+});
+
+test("repairing an older success after a newer promotion retires only the late record", t => {
+  const { event, statuses, settings, report } = fixture(t);
+  settings.failStatus = true;
+  assert.throws(report, /Interrupted GitHub status write/);
+  settings.failStatus = false;
+  event.workflow_run.id = 11; // A lower run ID can activate later.
+  settings.activatedAt = "2026-12-10T10:00:00Z";
+  report();
+  event.workflow_run.id = 12;
+  settings.activatedAt = "2026-12-10T08:00:00Z";
+  report();
+  report();
+  assert.deepEqual(statuses.map(history => history.map(status => status.state)),
+    [["inactive", "success"], ["success"]]);
+  assert.match(statuses[1][0].log_url, /11\/attempts\/1$/);
+});
+
+test("missing or tied verification times never retire the serving release", t => {
+  const { event, deployments, statuses, settings, report } = fixture(t);
+  report();
+  event.workflow_run.run_attempt++;
+  const original = settings.activatedAt;
+  settings.activatedAt = null;
+  assert.throws(report, /Missing production verification time/);
+  assert.equal(deployments.length, 1);
+  settings.activatedAt = original;
+  assert.throws(report, /Ambiguous production activation order/);
+  assert.equal(statuses[0][0].state, "success");
+});
+
+test("leaves unrelated deployment history untouched and fails closed on inconsistent evidence", t => {
+  const { event, deployments, statuses, settings, report } = fixture(t);
+  report();
+  deployments[0].task = "deploy";
+  event.workflow_run.id++;
+  settings.activatedAt = "2026-12-10T09:00:00Z";
+  report();
+  assert.equal(statuses[0][0].state, "success");
+  deployments[1].payload.revision = restoredRevision;
+  event.workflow_run.id++;
+  settings.activatedAt = "2026-12-10T10:00:00Z";
+  assert.throws(report, /Unexpected production deployment/);
+  assert.equal(statuses[1][0].state, "success");
+});
 
 test("the gateway reporter records an authorized failure, cancellation and verified retry", t => {
   const { deployments, statuses, run, event, settings, report } = fixture(t, gatewayOptions);

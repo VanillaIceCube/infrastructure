@@ -26,7 +26,7 @@ The deployment identity owns the app root and its `incoming/` directory (0700) a
 
 ### GitHub Deployment records
 
-To enable reporting, set `workflow.deployment_records` in `app.json` and keep the app's caller at `.github/workflows/ci-record-deployment.yml`. FullStackTemplate includes the caller for new apps. Each app defines its triggers and calls [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml). The workflow runs [the reporter](../.github/scripts/record-deployment.js) from the same Infrastructure revision and writes Deployment records with the calling app's token. The recorded app and image names come from `app.json` at the deployed or restored revision. Start with Notoli and verify its first normal production promotion before enabling MacroMapper in production. The gateway keeps its own Actions and host-journal reporting.
+To enable reporting, set `workflow.deployment_records` in `app.json` and keep the app's caller at `.github/workflows/ci-record-deployment.yml`. FullStackTemplate includes the caller for new apps. Each app defines its triggers and calls [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml). The workflow runs [the reporter](../.github/scripts/record-deployment.js) from the same Infrastructure revision and writes Deployment records with the calling app's token. The recorded app and image names come from `app.json` at the deployed or restored revision.
 
 After an owner-authorized `env-prod` deployment attempt completes, the app's **Record production deployment** workflow on `main` writes its result under **Deployments → production**. The record links the exact Actions run attempt and includes the SHA and both digest-pinned image references when the build produced them. The run also carries a `release-images-<attempt>` artifact containing only the image and revision metadata from `release.json`.
 
@@ -34,7 +34,11 @@ After an owner-authorized `env-prod` deployment attempt completes, the app's **R
 
 After completing an operator-authorized [manual restore](#pre-migration-backup), verify the running frontend and backend against the restored bundle's image digests and confirm direct and public readiness. From `main`, dispatch **Record production deployment** as the owner. Enter the restored bundle's ID and both `sha256:` digests, then confirm the verification checkbox. The record identifies the restored SHA and links the original release and the reporting run. This dispatch records the owner's verification and does not run a restore.
 
-For the rollout acceptance check, open the deployment from the reporter's summary and verify its SHA, image digests, status and source Actions attempt. Link the deployment and its matching Actions run on [Infrastructure #220](https://github.com/VanillaIceCube/infrastructure/issues/220) after each app's next normal owner-authorized promotion.
+#### Active production release
+
+For each app and the gateway, check **Deployments → production** for one **Active** record. Verify its SHA, image digests and Actions link. The reporter orders successes by the activation step's completion time or the original owner-verified rollback dispatch time. It appends **Inactive** to superseded records and retains their original run links. Failed and cancelled attempts leave the active record alone.
+
+If reporting stops partway through, rerun **Record production deployment** for that event. If GitHub cannot establish the order of two successes, the reporter leaves both intact. Check their Actions attempts and verify the running images before correcting the records.
 
 ### Host feedback worker
 

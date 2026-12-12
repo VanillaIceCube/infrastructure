@@ -99,6 +99,16 @@ function gatewayEvidence(api, readManifest, payload) {
   };
 }
 
+function activation(api, runPath, app, gateway) {
+  const { jobs } = api(`${runPath}/jobs`);
+  const job = jobs.find(job => job.name === (gateway ? "deploy" : "build-and-deploy"));
+  const passed = name => job?.steps?.find(step => step.name === name && step.conclusion === "success");
+  return {
+    authorized: !gateway || Boolean(passed("Authorize reviewed gateway deployment")),
+    step: passed(gateway ? "Launch the gateway" : `Activate only ${app}`),
+  };
+}
+
 function promotion(api, readManifest, repository, event) {
   const [runId, attempt] = [event.workflow_run.id, event.workflow_run.run_attempt].map(String);
   if (![runId, attempt].every(value => numberPattern.test(value))) {
@@ -121,12 +131,9 @@ function promotion(api, readManifest, repository, event) {
   const config = gateway ? { app: "gateway" } : releaseConfig(api, revision);
   if (!gateway && config.workflow?.deployment_records !== true) return null;
   const { app } = config;
-  const { jobs } = api(`${runPath}/jobs`);
-  const deploymentJob = jobs.find(job => job.name === (gateway ? "deploy" : "build-and-deploy"));
-  const passed = name => deploymentJob?.steps?.some(step => step.name === name && step.conclusion === "success");
-  // This step proves that the reporting-capable gateway workflow passed its reviewed-source gate.
-  if (gateway && !passed("Authorize reviewed gateway deployment")) return null;
-  const activated = Boolean(passed(gateway ? "Launch the gateway" : `Activate only ${app}`));
+  const { authorized, step } = activation(api, runPath, app, gateway);
+  if (!authorized) return null;
+  const activated = Boolean(step);
   const payload = {
     app, revision, run_id: runId, run_attempt: attempt,
     release_id: `${revision}-${runId}-${attempt}`,
@@ -161,6 +168,7 @@ function promotion(api, readManifest, repository, event) {
       ? "Deployment workflow cancelled" : `Deployment outcome: ${conclusion}`;
   }
   if (activated && conclusion !== "success") description += " after activation";
+  if (state === "success") payload.effective_at = step.completed_at;
   return { payload, state, description };
 }
 
@@ -204,6 +212,84 @@ function rollback(api, repository, event, runId) {
   };
 }
 
+// Read the latest status in batches, even when most of the history is inactive.
+function activeProductionIds(request, repository) {
+  const [owner, repo] = repository.split("/");
+  const query = `query($owner:String!, $repo:String!, $after:String) {
+    repository(owner:$owner, name:$repo) {
+      deployments(environments:["production"], first:100, after:$after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { databaseId task latestStatus { state } }
+      }
+    }
+  }`;
+  const ids = [];
+  let after;
+  do {
+    const response = request("graphql", { data: { query, variables: { owner, repo, after } } });
+    if (response.errors) throw new Error("Could not read production deployment history");
+    const { nodes, pageInfo } = response.data.repository.deployments;
+    for (const node of nodes) {
+      if (node.latestStatus?.state === "SUCCESS" && /^jude:(deploy|rollback):/.test(node.task)) {
+        ids.push(node.databaseId);
+      }
+    }
+    after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+  } while (after);
+  return ids;
+}
+
+function effectiveTime(api, deployment, app) {
+  const { payload, task, sha } = deployment;
+  if (deployment.production_environment !== true || deployment.environment !== "production" ||
+      deployment.creator?.login !== "github-actions[bot]" || payload?.app !== app ||
+      payload.revision !== sha || !numberPattern.test(payload.run_id)) {
+    throw new Error(`Unexpected production deployment ${deployment.id}`);
+  }
+  const { run_id: runId, run_attempt: attempt } = payload;
+  let time = payload.effective_at;
+  // Older records predate effective_at. Recover the original event, even on reporter retries.
+  if (task === `jude:rollback:${runId}:restore` && payload.owner_verified === true) {
+    time ??= api(`actions/runs/${runId}`).created_at;
+  } else if (task === `jude:deploy:${runId}:${attempt}` && numberPattern.test(attempt) &&
+             payload.activation_confirmed === true && payload.conclusion === "success") {
+    if (!time) {
+      const { authorized, step } = activation(api, `actions/runs/${runId}/attempts/${attempt}`, app, app === "gateway");
+      if (authorized) time = step?.completed_at;
+    }
+  } else {
+    throw new Error(`Unverified production deployment ${deployment.id}`);
+  }
+  const timestamp = Date.parse(time);
+  if (!Number.isFinite(timestamp)) throw new Error(`Missing verification time for ${deployment.id}`);
+  return timestamp;
+}
+
+function reconcileProduction(api, ids, reported, app) {
+  if (!ids.includes(reported.id)) throw new Error("Reported success is missing from production history");
+  const active = ids.map(id => {
+    const deployment = id === reported.id ? reported : api(`deployments/${id}`);
+    return { deployment, time: effectiveTime(api, deployment, app) };
+  });
+  active.sort((a, b) => b.time - a.time);
+  const [current, ...older] = active;
+  if (current.time === older[0]?.time) throw new Error("Ambiguous production activation order");
+
+  // Only a durable, strictly newer success can retire another record. Concurrent
+  // reports may observe different snapshots, but neither can retire a newer release.
+  for (const { deployment } of older) {
+    const statusesPath = `deployments/${deployment.id}/statuses`;
+    const [latest] = api(`${statusesPath}?per_page=1`);
+    if (latest?.state !== "success") continue;
+    api(statusesPath, { data: {
+      state: "inactive",
+      description: `Superseded by production deployment ${current.deployment.id}`,
+      log_url: latest.log_url || deployment.payload.run_url,
+      auto_inactive: false,
+    } });
+  }
+}
+
 function writeDeployment(api, repositoryUrl, task, result) {
   const { artifact, ...payload } = result.payload;
   const { revision, run_id: runId, run_attempt: attempt } = payload;
@@ -234,7 +320,8 @@ function writeDeployment(api, repositoryUrl, task, result) {
     payload,
   } });
   const statusesPath = `deployments/${deployment.id}/statuses`;
-  if (!deployments.length || !api(statusesPath).length) {
+  const previous = deployments.length ? api(statusesPath)[0] : null;
+  if (!previous) {
     api(statusesPath, { data: {
       state: result.state,
       description: result.description,
@@ -242,7 +329,7 @@ function writeDeployment(api, repositoryUrl, task, result) {
       auto_inactive: false, // Completion events can arrive out of order.
     } });
   }
-  return { deployment, evidenceUrl: payload.evidence_url };
+  return { deployment, evidenceUrl: payload.evidence_url, state: previous?.state ?? result.state };
 }
 
 function recordDeployment({ env = process.env, request = githubApi, readManifest = readReleaseManifest } = {}) {
@@ -262,6 +349,8 @@ function recordDeployment({ env = process.env, request = githubApi, readManifest
   } else if (env.GITHUB_EVENT_NAME === "workflow_dispatch") {
     task = "rollback";
     result = rollback(api, repository, event, env.GITHUB_RUN_ID);
+    // Dispatch time is stable across reruns and independent of the restored commit.
+    result.payload.effective_at = api(`actions/runs/${env.GITHUB_RUN_ID}`).created_at;
   } else {
     throw new Error("Unsupported deployment reporting event");
   }
@@ -269,7 +358,13 @@ function recordDeployment({ env = process.env, request = githubApi, readManifest
   const { images, revision } = result.payload;
   const missingEvidence = result.state === "success" && !Object.keys(images).length;
   if (missingEvidence) result.description = "Readiness passed; image evidence unavailable";
-  const { deployment, evidenceUrl } = writeDeployment(api, repositoryUrl, task, result);
+  if (result.state === "success" && !Number.isFinite(Date.parse(result.payload.effective_at))) {
+    throw new Error("Missing production verification time");
+  }
+  const { deployment, evidenceUrl, state } = writeDeployment(api, repositoryUrl, task, result);
+  if (state === "success" && result.state === "success") {
+    reconcileProduction(api, activeProductionIds(request, repository), deployment, result.payload.app);
+  }
   const summary = [
     `[GitHub Deployment](${deployment.url}) for \`${revision}\``,
     "",
