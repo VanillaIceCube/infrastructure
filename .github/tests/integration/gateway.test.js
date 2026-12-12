@@ -176,8 +176,10 @@ test('gateway configuration, forwarding and exact proxy trust', async t => {
       mount(observer, '/etc/nginx/conf.d/default.conf'), proxy.image);
     docker('start', upstream);
   }
+
+  const clientImage = 'curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c';
   const client = container('--network', front, '--entrypoint', 'sleep', '--mount',
-    mount(path.join(root, 'origin.pem'), '/etc/ssl/certs/ca-certificates.crt'), proxy.image, '120');
+    mount(path.join(root, 'origin.pem'), '/origin.pem'), clientImage, '120');
   docker('start', client);
   const clientIp = address(client, front);
   const headers = ['X-Forwarded-For: 198.51.100.17', 'X-Real-IP: 198.51.100.17', 'Forwarded: for=198.51.100.17',
@@ -196,18 +198,19 @@ test('gateway configuration, forwarding and exact proxy trust', async t => {
     ]) {
       let response;
       for (let attempt = 1; attempt <= 5; attempt++) {
-        response = spawnSync('docker', ['exec', client, 'wget', '-S', '-O', '-', '-Y', 'off', '-T', '3',
+        response = spawnSync('docker', ['exec', client, 'curl', '--silent', '--show-error', '--fail',
+          '--noproxy', '*', '--max-time', '3', '--cacert', '/origin.pem', '--write-out', '%{stderr}%{header_json}',
           ...headers, 'https://' + domain + url], { encoding: 'utf8', timeout: 6000 });
         assert.ifError(response.error);
         if (response.status === 0 || attempt === 5) break;
         await delay(1000);
       }
-      assert.equal(response.status, 0, response.stderr);
+      assert.equal(response.status, 0, response.stderr || response.stdout);
       const peer = port === '80' ? frontendPeer : backendPeer;
       assert.deepEqual(response.stdout.split('|'), [port, peer, clientIp, clientIp, 'https', '', '', domain, url]);
-      const cacheHeaders = [...response.stderr.matchAll(/^\s*Cache-Control:\s*([^\r\n]+)/gim)].map(match => match[1].trim());
-      assert.deepEqual(cacheHeaders, [cache], domain + url);
-      assert.match(response.stderr, /Strict-Transport-Security: max-age=3600/i);
+      const responseHeaders = JSON.parse(response.stderr);
+      assert.deepEqual(responseHeaders['cache-control'], [cache], domain + url);
+      assert.deepEqual(responseHeaders['strict-transport-security'], ['max-age=3600'], domain + url);
     }
   }
 });

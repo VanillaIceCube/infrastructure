@@ -69,4 +69,6 @@ docker compose config --quiet
 RUNNER_TEMP=/tmp node --test .github/tests/integration/gateway.test.js
 ```
 
-The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. On the prepared host with all three applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.
+The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. Docker pulls the separate curl image pinned in the [gateway test](../.github/tests/integration/gateway.test.js) for HTTPS requests. The client trusts the fixture certificate and verifies each hostname.
+
+On the prepared host with all three applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.
