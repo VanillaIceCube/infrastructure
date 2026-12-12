@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-12
+
+### Fixed
+
+- Gateway integration tests use a pinned curl client so Nginx images without `wget` can run the same HTTPS checks.
+
 ## 2026-12-09
 
 ### Changed
