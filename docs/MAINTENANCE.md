@@ -67,6 +67,10 @@ Verify the remaining new contexts on fresh human and Dependabot PRs, including d
 
 ### Protected Dependabot auto-merge
 
+The policy must belong to the latest pull request CI run and attempt for the head commit. [GitHub can attach an API-created check to an older suite](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#check-runs-created-with-github_token-stay-expected). That check can look green in the commit history while the merge box still says **Expected**. The publisher stops if the suite differs or cannot be verified.
+
+If this happens, leave the PR open. Check the run, head and suite IDs. For an older event, follow the newest CI run. For a misplaced check, request a fresh head from the author or Dependabot and verify the new reviews and required checks in the merge box. A rerun on the same commit can reuse the older suite. Never use an override or a direct merge API call to clear an unresolved policy.
+
 Give each CodeQL analyzer a literal job name. GitHub can report the unevaluated name expression for a skipped job, and Dependabot Policy looks up the check by its exact name.
 
 The policy uses the changed paths returned by GitHub. An empty list selects no file-specific checks. Fetch errors propagate, and the policy still requires the independent gates and current-head reviewer approvals.
