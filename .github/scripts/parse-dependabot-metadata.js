@@ -15,6 +15,11 @@ function parseMetadata(message) {
     const updateType = dependency["update-type"];
     const unclassified = !Object.hasOwn(dependency, "update-type");
     const version = dependency["dependency-version"];
+    // The gateway image is pinned by digest. Confirm the exact Compose edit before allowing manual merge.
+    if (unclassified && dependencyName === "nginx" && dependency["dependency-type"] === "direct:production"
+        && typeof version === "string" && /^[a-f0-9]{64}$/.test(version)) {
+      return { dependencyName, updateType: null, gatewayDigest: version };
+    }
     // SHA-only Actions updates require a manual merge. A hash has no semver classification.
     const shaOnly = unclassified
       && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?$/.test(dependencyName)

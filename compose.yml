@@ -1,7 +1,7 @@
 name: host-ingress
 services:
   proxy:
-    image: nginx@sha256:836c5af5a07dbff704e8ba7971d20dd55bc96d5748a03129f02bd4ce25836e0d
+    image: nginx@sha256:6a3df739b6312289e87d70947d900669c1b3087474ece5814b9c01bbf2e6dde3
     container_name: host-ingress-proxy
     restart: always
     ports: ["80:80", "443:443"]

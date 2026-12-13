@@ -53,6 +53,8 @@ After an authorized gateway attempt completes, [Record production deployment](..
 
 For a rollback, restore the reviewed revision through the approved gateway procedure. Verify the running Nginx digest and both readiness checks, then dispatch **Record production deployment** on `main` with the restored commit and verified digest. The owner confirmation records the rollback in GitHub. Keep SSH settings at repository scope as before. [Gateway reporting decision](https://github.com/VanillaIceCube/infrastructure/issues/240)
 
+Check the [active production release](../deploy/README.md#active-production-release) after a verified launch or rollback. The shared reporter uses the gateway launch step and requires both readiness checks for a successful promotion.
+
 
 <a id="optional-mcp-contract"></a>
 
@@ -69,4 +71,6 @@ docker compose config --quiet
 RUNNER_TEMP=/tmp node --test .github/tests/integration/gateway.test.js
 ```
 
-The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. On the prepared host with all three applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.
+The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. Docker pulls the separate curl image pinned in the [gateway test](../.github/tests/integration/gateway.test.js) for HTTPS requests. The client trusts the fixture certificate and verifies each hostname.
+
+On the prepared host with all three applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.
