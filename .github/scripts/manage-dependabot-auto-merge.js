@@ -140,8 +140,16 @@ async function resolveRun({ github, context }) {
   const { owner, repo } = context.repo;
   const eventRun = context.payload.workflow_run;
   if (context.eventName !== "workflow_run" || !eventRun?.id) throw new Error("Expected a CI workflow_run event");
-  const { data: run } = await github.rest.actions.getWorkflowRun({ owner, repo, run_id: eventRun.id });
   const { data: workflow } = await github.rest.actions.getWorkflow({ owner, repo, workflow_id: "ci-orchestrator.yml" });
+  // An older successful workflow_run can arrive after another run on the same commit.
+  const { data } = await github.rest.actions.listWorkflowRuns({
+    owner, repo, workflow_id: workflow.id, event: "pull_request", head_sha: eventRun.head_sha, per_page: 1,
+  });
+  const [run] = data.workflow_runs;
+  if (!run || run.id !== eventRun.id || run.run_attempt !== eventRun.run_attempt ||
+      !run.check_suite_id || run.check_suite_id !== eventRun.check_suite_id) {
+    throw new Error("Policy requires the latest CI run, attempt and check suite for this head");
+  }
   if (run.workflow_id !== workflow.id || run.event !== "pull_request" || run.conclusion !== "success" ||
       !run.head_repository?.full_name || run.head_sha !== eventRun.head_sha) {
     throw new Error("Run is not successful PR CI from the configured workflow");
@@ -313,6 +321,12 @@ async function startPolicy({ github, context, core }) {
     status: "in_progress", external_id: String(context.payload.workflow_run.id),
   });
   core.setOutput("policy_id", check.id);
+  // GitHub chooses the suite. Leave only the ID for the always-run failure step.
+  const suite = check.check_suite?.id;
+  const expected = context.payload.workflow_run.check_suite_id;
+  if (suite !== expected) {
+    throw new Error(`Dependabot Policy landed in suite ${suite ?? "unknown"}, expected CI suite ${expected}. Request a new head and fresh CI. Do not bypass the gate.`);
+  }
   core.setOutput("base_sha", pr.base.sha);
   core.setOutput("head_sha", pr.head.sha);
   core.setOutput("number", pr.number);

@@ -32,20 +32,27 @@ function harness() {
     policyCheckId: 10000,
   };
   h.expected = { number: h.pr.number, nodeId: h.pr.node_id, headSha: h.pr.head.sha };
-  h.context = { eventName: "workflow_run", repo: { owner: "owner", repo: "infrastructure" }, payload: { workflow_run: { id: 8, head_sha: h.expected.headSha } } };
+  const event = { id: 8, head_sha: h.expected.headSha, run_attempt: 2, check_suite_id: 93 };
+  h.context = { eventName: "workflow_run", repo: { owner: "owner", repo: "infrastructure" }, payload: { workflow_run: event } };
   const names = independentChecks;
   h.rules = [{ type: "pull_request" }, { type: "required_status_checks", parameters: { required_status_checks: [{ context: "Required CI", integration_id: 15368 }, { context: policyContext, integration_id: 15368 }] } }];
   h.checks = names.map((name, id) => ({ id, name, status: "completed", conclusion: "success", app: { id: 15368, slug: "github-actions" } }));
   h.checks.push({ id: h.policyCheckId, name: policyContext, status: "in_progress", conclusion: null, app: { id: 15368, slug: "github-actions" } });
   h.reviews = Object.keys(reviewers).map((login, id) => ({ id, user: { login, type: "Bot" }, state: "APPROVED", commit_id: h.pr.head.sha }));
-  h.run = { id: 8, workflow_id: 7, event: "pull_request", conclusion: "success", head_repository: { full_name: "owner/infrastructure" }, head_sha: h.pr.head.sha };
+  h.run = { ...event, workflow_id: 7, event: "pull_request", conclusion: "success", head_repository: { full_name: "owner/infrastructure" } };
   h.github = {
     rest: {
       pulls: { get: async () => ({ data: structuredClone(h.pr) }), listReviews() {}, listFiles() {}, listCommits() {} },
       dependabot: { listAlertsForRepo() {} },
       repos: { getBranchRules() {}, listPullRequestsAssociatedWithCommit() {} },
       checks: { listForRef() {} },
-      actions: { getWorkflowRun: async () => ({ data: h.run }), getWorkflow: async () => ({ data: { id: 7 } }) },
+      actions: {
+        getWorkflow: async () => ({ data: { id: 7 } }),
+        listWorkflowRuns: async params => {
+          assert.deepEqual(params, { ...h.context.repo, workflow_id: 7, event: "pull_request", head_sha: h.expected.headSha, per_page: 1 });
+          return { data: { workflow_runs: h.run ? [h.run] : [] } };
+        },
+      },
     },
     async paginate(method, params) {
       assert.equal(params.per_page, 100);
@@ -66,7 +73,7 @@ function harness() {
   h.core = { info() {} };
   h.sleep = async () => {};
   h.enable = () => enableAutoMerge(h);
-  h.resolve = () => resolveRun({ ...h, context: { ...h.context, eventName: "workflow_run", payload: { workflow_run: { id: 8, head_sha: "a".repeat(40) } } } });
+  h.resolve = () => resolveRun(h);
   return h;
 }
 
@@ -92,7 +99,7 @@ test("only a same-repository Dependabot PR is eligible when opening its exact-he
     h.github.rest.checks.create = async request => {
       assert.equal(request.head_sha, h.expected.headSha);
       assert.equal(request.status, "in_progress");
-      return { data: { id: h.policyCheckId } };
+      return { data: { id: h.policyCheckId, check_suite: { id: h.run.check_suite_id } } };
     };
     await startPolicy(h);
     if (change === "production" || change === "closed-after-listing") assert.deepEqual(outputs, {});
@@ -101,6 +108,27 @@ test("only a same-repository Dependabot PR is eligible when opening its exact-he
       assert.equal(outputs.policy_id, h.policyCheckId);
       assert.equal(outputs.node_id, h.pr.node_id);
     }
+    assert.equal(h.calls.length, 0);
+  }
+});
+
+test("a policy attached to an older or unknown suite stops before the auto-merge handoff", async () => {
+  for (const suite of [{ id: 91 }, null]) {
+    const h = harness();
+    const outputs = {};
+    h.core.setOutput = (name, value) => { outputs[name] = value; };
+    h.github.rest.checks.create = async () => ({ data: { id: h.policyCheckId, check_suite: suite } });
+    await assert.rejects(startPolicy(h), /Dependabot Policy.*suite.*93.*new head/);
+    assert.deepEqual(outputs, { policy_id: h.policyCheckId });
+    assert.equal(h.calls.length, 0);
+  }
+});
+
+test("an older run or attempt on the same head cannot start a new policy", async () => {
+  for (const newer of [{ id: 9 }, { run_attempt: 3 }, { check_suite_id: 94 }, null]) {
+    const h = harness();
+    h.run = newer && { ...h.run, ...newer };
+    await assert.rejects(startPolicy(h), /latest/);
     assert.equal(h.calls.length, 0);
   }
 });
