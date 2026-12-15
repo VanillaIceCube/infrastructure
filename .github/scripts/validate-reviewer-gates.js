@@ -2,12 +2,7 @@
 
 // Read-only audit: this does not publish checks or replace required child jobs.
 const fs = require("node:fs");
-
-const requiredReviewerContexts = [
-  "AI Code Review / Obi-Wan Code-nobi code review",
-  "AI Build Sheriff Review / Lint Eastwood build sheriff review",
-  "AI Security Review / RoboCop security review",
-];
+const { reviews: requiredReviewerContexts } = require("../config/required-checks.json");
 
 function reviewerGateProblems(ruleset, checkRuns) {
   const required = new Set(

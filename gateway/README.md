@@ -68,9 +68,11 @@ Preserve the app-owned issuer, exact `/mcp` path, discovery URLs, consent and to
 
 ```sh
 docker compose config --quiet
-RUNNER_TEMP=/tmp node --test .github/tests/integration/gateway.test.js
+RUNNER_TEMP=/tmp node --test gateway/tests/unit/*.test.js gateway/tests/integration/*.test.js
 ```
 
-The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. Docker pulls the separate curl image pinned in the [gateway test](../.github/tests/integration/gateway.test.js) for HTTPS requests. The client trusts the fixture certificate and verifies each hostname.
+The [transport test](tests/unit/gateway-transport.test.js) uses stand-ins for GitHub, Git and SSH to check authorization and credential handling without contacting a host.
+
+The [routing test](tests/integration/routing.test.js) starts Nginx and [request observers](tests/fixtures/observer.conf) on disposable Docker networks. The pinned curl client trusts the test certificate and verifies each hostname. The test checks routing, forwarded headers, proxy addresses, caching and HSTS.
 
 On the prepared host with all three applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.

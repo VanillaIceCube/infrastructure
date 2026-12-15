@@ -1,0 +1,37 @@
+name: Run application checks
+description: Run one lint or test suite and return its result and bounded diagnostics.
+inputs:
+  check:
+    description: The application lint or test command to run.
+    required: true
+  working_directory:
+    description: App root or component directory in the subject checkout.
+    required: true
+outputs:
+  status:
+    description: Success or failure of the command, including pipeline errors.
+    value: ${{ steps.summary.outputs.status }}
+  log:
+    description: Bounded evidence for the build reviewer.
+    value: ${{ steps.summary.outputs.log }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      continue-on-error: true
+      env:
+        CHECK: ${{ inputs.check }}
+      run: node "$GITHUB_ACTION_PATH/run-app-checks.js" "$CHECK" 2>&1 | tee check_output.txt
+    - id: summary
+      if: always()
+      shell: bash
+      working-directory: ${{ inputs.working_directory }}
+      env:
+        CHECK: ${{ inputs.check }}
+        EXIT_CODE: ${{ steps.check.outcome == 'success' && '0' || '1' }}
+      run: |
+        args=(check_output.txt --exit-code "$EXIT_CODE")
+        if [[ "$CHECK" == lint-* ]]; then args+=(--tail-lines 200); fi
+        node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" "${args[@]}"

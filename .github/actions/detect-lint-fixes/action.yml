@@ -1,0 +1,19 @@
+name: Detect lint fixes
+description: Check the app checkout for tracked changes after formatting.
+inputs:
+  enabled:
+    description: Whether this run was allowed to apply fixes.
+    required: true
+outputs:
+  changed:
+    description: True when an authorized fix changed tracked files.
+    value: ${{ steps.diff.outputs.changed }}
+runs:
+  using: composite
+  steps:
+    - id: diff
+      shell: bash
+      working-directory: subject
+      env:
+        AUTOFIX_ENABLED: ${{ inputs.enabled }}
+      run: node "$GITHUB_ACTION_PATH/detect-lint-fixes.js"

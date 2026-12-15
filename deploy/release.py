@@ -42,8 +42,6 @@ PAYLOAD = {
     "compose.yml",
     ".backend.env",
     "release.py",
-    "workers/__init__.py",
-    "workers/feedback_worker.py",
     "release.json",
     "app.json",
 }
@@ -172,9 +170,7 @@ def validate_bundle(bundle):
     if not RUN_ID.fullmatch(bundle.name):
         raise ReleaseError("Invalid unique release identity")
     manifest = json.loads(regular(bundle / "manifest.json").read_text())
-    workers = private_dir(bundle / "workers")
-    files = {p.name for p in bundle.iterdir() if p != workers}
-    files.update(p.relative_to(bundle).as_posix() for p in workers.iterdir())
+    files = {p.name for p in bundle.iterdir()}
     if set(manifest) != PAYLOAD or files != PAYLOAD | {"manifest.json"}:
         raise ReleaseError("Unexpected or missing bundle files")
     for name, digest in manifest.items():
@@ -614,14 +610,11 @@ def migrate(bundle, image, database):
     docker("rm", name)
 
 
-def worker_environment(bundle):
-    """Validate public posting and return the environment only for an enabled worker."""
+def validate_feedback_settings(bundle):
     with (bundle / ".backend.env").open(encoding="utf-8") as stream:
         environment = dict(line.rstrip("\n").split("=", 1) for line in stream)
-    publishing = environment.get("DJANGO_FEEDBACK_PUBLIC_ENABLED") == "1"
-    triage = environment.get("FEEDBACK_TRIAGE_ENABLED") == "1"
-    if not publishing and not triage:
-        return None
+    if environment.get("DJANGO_FEEDBACK_PUBLIC_ENABLED") != "1":
+        return
 
     for key in ("DJANGO_FEEDBACK_REPOSITORY", "CLERK_KENT_APP_ID"):
         if not environment.get(key, "").strip():
@@ -633,24 +626,16 @@ def worker_environment(bundle):
         raise ReleaseError("Invalid CLERK_KENT_PRIVATE_KEY_JSON") from None
     if not isinstance(private_key, str) or not private_key.strip():
         raise ReleaseError("Missing CLERK_KENT_PRIVATE_KEY")
-    if not triage:
-        return None
-    if not environment.get("CLERK_KENT_OPENAI_API_KEY", "").strip():
-        raise ReleaseError("Missing CLERK_KENT_OPENAI_API_KEY")
-    return environment
 
 
 def deploy(root, bundle):
     progress("Validating release bundle and host")
     private_dir(root / "incoming")
     release = validate_bundle(bundle)
-    worker_env = worker_environment(bundle)
-    # Import the packaged worker only after checking its contents and checksum.
-    if __package__:
-        from .workers.feedback_worker import HostWorker, WorkerSetupError
-    else:
-        from workers.feedback_worker import HostWorker, WorkerSetupError
-
+    validate_feedback_settings(bundle)
+    # An older release may still have a process writing to the database.
+    if (root / "feedback-worker.enabled").exists() or (root / "feedback-worker").is_symlink():
+        raise ReleaseError("Retire the old feedback service before migrating SQLite.")
     check_host(root, require_app=False)
     database = current_database(root)
     volume = root / SHARED_DATABASE if SHARED_DATABASE else database
@@ -661,18 +646,6 @@ def deploy(root, bundle):
     validate_candidate(bundle)
     progress("Pulling pinned application images")
     compose(bundle, "pull", *SERVICES)
-    worker = HostWorker(root, APP, run)
-    if worker_env:
-        if not SHARED_DATABASE or not os.access(database, os.R_OK | os.W_OK):
-            raise ReleaseError(
-                "The host worker requires a writable shared SQLite database"
-            )
-        progress("Preparing the host Django worker")
-        try:
-            worker.prepare(bundle, release["backend"], volume / DB_FILE, worker_env)
-        except WorkerSetupError as error:
-            raise ReleaseError(str(error)) from error
-    worker.stop()
     progress("Checking for prior migration writers")
     migrate(bundle, release["backend"], database)
     progress("Starting backend and frontend")
@@ -681,19 +654,13 @@ def deploy(root, bundle):
         check_host(root)
         progress("Checking backend and public readiness")
         readiness(bundle)
-        if worker_env:
-            progress("Starting the host Django worker")
-            worker.start(bundle)
     except Exception:
         # Compose can start one service before failing. Stop both on every failed launch.
         try:
-            try:
-                worker.stop()
-            finally:
-                compose(bundle, "stop", *SERVICES)
+            compose(bundle, "stop", *SERVICES)
         except (ReleaseError, OSError) as error:
             raise ReleaseError(
-                "Could not confirm shutdown of all app processes. Check the worker and containers."
+                "Could not confirm shutdown of both app containers."
             ) from error
         raise
     progress("Release accepted")

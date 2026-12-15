@@ -1,0 +1,33 @@
+name: Report test result
+description: Summarize an Infrastructure suite and distinguish failures from out-of-scope checks.
+inputs:
+  suite:
+    description: Ingress, release or automation.
+    required: true
+  scope:
+    description: Outcome of scope detection.
+    required: true
+  applicable:
+    description: Whether the changed files require this suite.
+    required: true
+  outcome:
+    description: Outcome of the suite step.
+    required: true
+outputs:
+  status:
+    description: Success, failure or not applicable.
+    value: ${{ steps.report.outputs.status }}
+  log:
+    description: Diagnostics or the reason the suite did not run.
+    value: ${{ steps.report.outputs.log }}
+runs:
+  using: composite
+  steps:
+    - id: report
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+        SCOPE: ${{ inputs.scope }}
+        APPLICABLE: ${{ inputs.applicable }}
+        OUTCOME: ${{ inputs.outcome }}
+      run: node "$GITHUB_ACTION_PATH/report-test-result.js" "$SUITE"

@@ -41,6 +41,73 @@ def environment():
 
 
 class BundleTests(unittest.TestCase):
+    def test_public_feedback_requires_github_credentials(self):
+        bundle = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        settings = bundle / ".backend.env"
+        settings.write_text("DJANGO_FEEDBACK_PUBLIC_ENABLED=0\n")
+        self.assertIsNone(release.validate_feedback_settings(bundle))
+        public = (
+            "DJANGO_FEEDBACK_PUBLIC_ENABLED=1\n"
+            "DJANGO_FEEDBACK_REPOSITORY=owner/app\n"
+            "CLERK_KENT_APP_ID=12\n"
+        )
+        for key in ('""', "null", "invalid-secret"):
+            with self.subTest(key=key):
+                settings.write_text(public + f"CLERK_KENT_PRIVATE_KEY_JSON={key}\n")
+                with self.assertRaisesRegex(
+                    release.ReleaseError, "CLERK_KENT_PRIVATE_KEY"
+                ) as error:
+                    release.validate_feedback_settings(bundle)
+                self.assertNotIn(key, str(error.exception))
+        settings.write_text(public + 'CLERK_KENT_PRIVATE_KEY_JSON="synthetic"\n')
+        release.validate_feedback_settings(bundle)
+
+    def test_candidate_requires_the_configured_writable_sqlite_directory(self):
+        bundle = Path("/fixture/incoming/candidate")
+        volume = {"type": "bind", "source": "/fixture/sqlite", "target": "/data"}
+        backend = {
+            "volumes": [volume],
+            "environment": {"DJANGO_SQLITE_PATH": "/data/db.sqlite3"},
+        }
+        services = {release.BACKEND: backend, release.FRONTEND: {}}
+        with (
+            patch.object(release, "SHARED_DATABASE", "sqlite"),
+            patch.object(release, "DB_TARGET", "/data/db.sqlite3"),
+            patch.dict(release.CONFIG, {"frontend_port_bindings": [[]]}),
+            patch.object(
+                release,
+                "compose",
+                side_effect=lambda *args: json.dumps({"services": services}),
+            ),
+        ):
+            release.validate_candidate(bundle)
+            for change in (
+                {"source": "/fixture"},
+                {"target": "/backend/db.sqlite3"},
+                {"read_only": True},
+                {"bind": {"create_host_path": True}},
+            ):
+                with (
+                    self.subTest(change=change),
+                    patch.dict(volume, change),
+                    self.assertRaises(release.ReleaseError),
+                ):
+                    release.validate_candidate(bundle)
+
+    def test_ambiguous_databases_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shared = root / "sqlite"
+            shared.mkdir(mode=0o700)
+            for folder in (root, shared):
+                (folder / release.DB_FILE).write_bytes(b"existing")
+            with (
+                patch.object(release, "private_dir"),
+                patch.object(release, "SHARED_DATABASE", "sqlite"),
+                self.assertRaisesRegex(release.ReleaseError, "Both legacy and shared"),
+            ):
+                release.current_database(root)
+
     def test_supported_email_backend_names_are_preserved_in_new_bundles(self):
         for supplied in (
             "anymail.backends.resend.EmailBackend",
@@ -261,17 +328,15 @@ class LaunchTests(unittest.TestCase):
         with self.assertRaises(release.ReleaseError):
             release.validate_bundle(self.bundle)
 
-    def test_worker_package_is_validated_before_launch(self):
-        release.validate_bundle(self.bundle)
-        workers = self.bundle / "workers"
-        unexpected = workers / "extra.py"
-        unexpected.touch()
+    def test_extra_bundle_directory_is_rejected(self):
+        (self.bundle / "extra").mkdir()
         with self.assertRaisesRegex(release.ReleaseError, "Unexpected"):
             release.validate_bundle(self.bundle)
-        unexpected.unlink()
-        (workers / "feedback_worker.py").write_text("modified worker")
-        with self.assertRaisesRegex(release.ReleaseError, "checksum"):
-            release.validate_bundle(self.bundle)
+
+    def test_legacy_service_blocks_migration(self):
+        (self.root / "feedback-worker.enabled").touch()
+        with self.assertRaisesRegex(release.ReleaseError, "Retire the old feedback service"):
+            release.deploy(self.root, self.bundle)
 
     def test_launch_checks_the_host_before_and_after_starting_the_services(self):
         with (
