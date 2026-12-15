@@ -8,6 +8,10 @@ on:
       JUDEVERSE_PROJECT_TOKEN:
         description: Token with write access to the JudeVerse project.
         required: true
+      CLERK_KENT_PRIVATE_KEY:
+        required: false
+      CLERK_KENT_OPENAI_API_KEY:
+        required: false
 
 permissions:
   contents: read

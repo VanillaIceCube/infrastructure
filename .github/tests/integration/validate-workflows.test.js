@@ -337,6 +337,27 @@ test("the audit checks suite placement and ownership in unit and integration", (
   ]);
 });
 
+test("source-grouped tests must match the kind of implementation they cover", (t) => {
+  const { root, write } = fixture(t);
+  write(workflow, "permissions: {}\njobs: {build: {steps: [{uses: ./.github/actions/build}]}}");
+  write(".github/actions/build/action.yml", "runs: {using: composite, steps: [{shell: bash, run: node $GITHUB_ACTION_PATH/build.js}]}");
+  write(".github/actions/build/build.js", "");
+  write(".github/scripts/inspect.js", "");
+  write(".github/tests/actions/build.test.js", "");
+  write(".github/tests/scripts/inspect.test.js", "");
+  write(".github/tests/workflows/example.test.js", "");
+  assert.deepEqual(audit(root), []);
+
+  write(".github/tests/scripts/build.test.js", "");
+  write(".github/tests/workflows/orphan.test.js", "");
+  write(".github/tests/integration/example.test.js", "");
+  assert.deepEqual(audit(root).map(error => error.split(":")[0]), [
+    ".github/tests/integration/example.test.js",
+    ".github/tests/scripts/build.test.js",
+    ".github/tests/workflows/orphan.test.js",
+  ]);
+});
+
 test("composite steps invoke the adjacent JavaScript entry point named for their directory", (t) => {
   const { root, write } = fixture(t);
   write(workflow, "permissions: {}\njobs: {build: {steps: [{uses: ./.github/actions/example}]}}");

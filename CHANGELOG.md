@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-14
+
+### Changed
+
+- The [workflow audit](docs/ARCHITECTURE.md#github-automation) accepts Agent Hub’s new test directories. [Triage Project](docs/MAINTENANCE.md#migration-and-rollback) accepts the optional Clerk Kent secrets while continuing to run only the board job.
+
 ## 2026-12-12
 
 ### Fixed
