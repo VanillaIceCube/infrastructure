@@ -1,6 +1,12 @@
 name: Triage Project
 
 on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Existing issue number to triage in this repository
+        type: string
+        required: true
   issues:
     types: [opened, reopened]
   workflow_call:
@@ -31,3 +37,17 @@ jobs:
         uses: ./.github/actions/judeverse-project
         with:
           project-token: ${{ secrets.JUDEVERSE_PROJECT_TOKEN }}
+
+  triage:
+    needs: add-issue
+    # Manual runs skip the board job. Clerk Kent can also repair a failed board write.
+    if: >-
+      !cancelled() && github.repository_owner == 'VanillaIceCube' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'issues' && github.event.action == 'opened'))
+    uses: VanillaIceCube/agent-hub/.github/workflows/triage-issues.yml@main
+    secrets:
+      JUDEVERSE_PROJECT_TOKEN: ${{ secrets.JUDEVERSE_PROJECT_TOKEN }}
+      CLERK_KENT_PRIVATE_KEY: ${{ secrets.CLERK_KENT_PRIVATE_KEY }}
+      CLERK_KENT_OPENAI_API_KEY: ${{ secrets.CLERK_KENT_OPENAI_API_KEY }}

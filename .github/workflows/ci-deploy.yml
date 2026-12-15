@@ -12,7 +12,7 @@ jobs:
   deploy:
     if: >-
       github.repository == 'VanillaIceCube/infrastructure' &&
-      github.ref == 'refs/heads/env-prod' && vars.DEPLOY_ENABLED == 'true' &&
+      github.ref == 'refs/heads/env-prod' && vars.GATEWAY_DEPLOY_ENABLED == 'true' &&
       github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -26,13 +26,13 @@ jobs:
       - name: Authorize reviewed gateway deployment
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          GATEWAY_DEPLOY_ENABLED: ${{ vars.GATEWAY_DEPLOY_ENABLED }}
         run: python3 gateway/scripts/gateway_transport.py authorize
       - name: Launch the gateway
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}
+          GATEWAY_DEPLOY_ENABLED: ${{ vars.GATEWAY_DEPLOY_ENABLED }}
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}

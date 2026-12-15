@@ -39,7 +39,7 @@ The origin certificate and key are `origin.pem` and `origin.key`. Compose mounts
 
 ## 🚀 Operations
 
-The owner promotes a reviewed source tree to `env-prod`. The [gateway workflow](../.github/workflows/ci-deploy.yml) also permits an owner-triggered dispatch on that branch. It requires `DEPLOY_ENABLED=true`, checks the original and retrying actors and the exact source and workflow before loading the SSH key. Repository settings hold the SSH host, port, user, independently verified fingerprint, and private key. [Gateway authorization decision](https://github.com/VanillaIceCube/JudeAndrewAlabaInfrastructure/issues/41)
+The owner promotes a reviewed source tree to `env-prod`. The [gateway workflow](../.github/workflows/ci-deploy.yml) also permits an owner-triggered dispatch on that branch. It requires `GATEWAY_DEPLOY_ENABLED=true`, checks the original and retrying actors and the exact source and workflow before loading the SSH key. Repository settings hold the SSH host, port, user, independently verified fingerprint, and private key. [Gateway authorization decision](https://github.com/VanillaIceCube/JudeAndrewAlabaInfrastructure/issues/41)
 
 For trigger conditions and GitHub settings, see [gateway workflows](../docs/WORKFLOWS.md) and [repository setup](../docs/SETUP.md).
 
@@ -68,9 +68,11 @@ Preserve the app-owned issuer, exact `/mcp` path, discovery URLs, consent and to
 
 ```sh
 docker compose config --quiet
-RUNNER_TEMP=/tmp node --test .github/tests/integration/gateway.test.js
+RUNNER_TEMP=/tmp node --test gateway/tests/unit/*.test.js gateway/tests/integration/*.test.js
 ```
 
-The integration fixture uses disposable networks, test certificates and request observers to verify Nginx syntax and forwarding. Docker pulls the separate curl image pinned in the [gateway test](../.github/tests/integration/gateway.test.js) for HTTPS requests. The client trusts the fixture certificate and verifies each hostname.
+The [transport test](tests/unit/gateway-transport.test.js) uses stand-ins for GitHub, Git and SSH to check authorization and credential handling without contacting a host.
+
+The [routing test](tests/integration/routing.test.js) starts Nginx and [request observers](tests/fixtures/observer.conf) on disposable Docker networks. The pinned curl client trusts the test certificate and verifies each hostname. The test checks routing, forwarded headers, proxy addresses, caching and HSTS.
 
 On the prepared host with all three applications active, `python3 gateway/scripts/check_host.py` verifies live topology, peer addresses and unpublished backends. Acceptance of a production promotion belongs to the operator.

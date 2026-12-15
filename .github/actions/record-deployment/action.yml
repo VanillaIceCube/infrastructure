@@ -1,0 +1,13 @@
+name: Record production deployment
+description: Verify evidence from the calling repository and record the production outcome.
+inputs:
+  github_token:
+    description: Caller token with deployment write access.
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github_token }}
+      run: node "$GITHUB_ACTION_PATH/record-deployment.js"

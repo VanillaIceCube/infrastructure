@@ -40,15 +40,21 @@ Restart Codex and type `/mcp` to confirm `playwright` is connected. Use a dispos
 
 ## ⚙️ Repository settings
 
+### Agent switches
+
+Set `AGENT_HUB_REVIEW_PUBLISHING_ENABLED=true` to post PR reviews and `AGENT_HUB_SECURITY_TRIAGE_ENABLED=true` to maintain alert tickets. Enable Clerk Kent with `AGENT_HUB_ISSUE_TRIAGE_ENABLED=true` after configuring access. [Agent switches](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#agent-switches)
+
 ### JudeVerse project intake
 
 Store a dedicated credential as the `JUDEVERSE_PROJECT_TOKEN` Actions repository secret in infrastructure, agent-hub, fullstack-template, macromapper, mera-mera-no-mi-chest and notoli. For the user-owned project and these public repositories, use a classic personal access token with the `project` scope from an account with write access to JudeVerse. Rotate it in each caller before expiry. [GitHub Projects API authentication](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)
 
-Publish Infrastructure's reusable `triage-project.yml` workflow and its `judeverse-project` action to `main` before enabling the external callers. Opening or reopening an issue starts the repository's **Triage Project** workflow, which adds the issue to project 14. RoboCop publishes tickets with its GitHub App installation token, so its issue events trigger intake too. GitHub suppresses issue-triggered runs for tickets created with the default `GITHUB_TOKEN`. [GitHub Actions trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+Check each branch against the [test layout](ARCHITECTURE.md#github-automation) before rollout. Ship [workflow validation](../.github/scripts/validate-workflows.js) before Agent Hub adopts the grouped directories. Branches that omit matching tests or use the old directories will fail the audit. Publish Agent Hub’s reusable `triage-issues.yml` before enabling Infrastructure’s `triage-project.yml` and `judeverse-project` action. Enable the external callers after both are on `main`. Opening or reopening an issue starts the repository's **Triage Project** workflow, which adds the issue to project 14. RoboCop publishes tickets with its GitHub App installation token, so its issue events trigger intake too. GitHub suppresses issue-triggered runs for tickets created with the default `GITHUB_TOKEN`. [GitHub Actions trigger rules](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
 
 To verify intake after rollout, open an issue in each repository and locate its card on the [Detailed Kanban](https://github.com/users/VanillaIceCube/projects/14/views/2). Close and reopen one issue and compare its project item ID and status immediately before and after intake, accounting for the board's own status automations.
 
-For a new shared parent created by Clerk Kent, the same workflow verifies the native Backlog status and the project lane using the existing project token. Reruns preserve an existing project lane and report a mismatch when it differs from the native Backlog status.
+Clerk Kent recognizes its own generated parents. Its workflow asks Infrastructure’s project helper to verify the native Backlog status and project lane using the project token. Reruns preserve an existing lane and report a mismatch. The model step stays off for generated parents and RoboCop reports.
+
+For new issues and manual runs, the workflow calls [Agent Hub’s Clerk Kent workflow](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#github-issue-intake). In each source repository, set `CLERK_KENT_APP_ID` and `OPENAI_REVIEWERS_PROJECT_ID` as Actions variables. Store `CLERK_KENT_PRIVATE_KEY` and a dedicated `CLERK_KENT_OPENAI_API_KEY` from that reviewer project as Actions secrets. [Triggers and recovery](WORKFLOWS.md#new-github-issues)
 
 ### CI and release settings
 

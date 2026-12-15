@@ -109,12 +109,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      ingress_status: ${{ steps.ingress-report.outputs.ingress_status }}
-      ingress_log: ${{ steps.ingress-report.outputs.ingress }}
-      release_status: ${{ steps.release-report.outputs.release_status }}
-      release_log: ${{ steps.release-report.outputs.release }}
-      automation_status: ${{ steps.automation-report.outputs.automation_status }}
-      automation_log: ${{ steps.automation-report.outputs.automation }}
+      ingress_status: ${{ steps.ingress-report.outputs.status }}
+      ingress_log: ${{ steps.ingress-report.outputs.log }}
+      release_status: ${{ steps.release-report.outputs.status }}
+      release_log: ${{ steps.release-report.outputs.log }}
+      automation_status: ${{ steps.automation-report.outputs.status }}
+      automation_log: ${{ steps.automation-report.outputs.log }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -130,7 +130,6 @@ jobs:
               - 'compose.yml'
               - '.env'
               - 'gateway/**'
-              - '.github/tests/integration/gateway.test.js'
               - '.gitattributes'
               - '.github/workflows/ci-deploy.yml'
               - '.github/workflows/gate-test.yml'
@@ -146,6 +145,7 @@ jobs:
               - '.github/workflows/ci-orchestrator.yml'
             automation:
               - '.github/**'
+              - 'gateway/tests/**'
               - '.gitattributes'
               - 'pyproject.toml'
               - 'uv.lock'
@@ -170,7 +170,7 @@ jobs:
         id: ingress
         if: steps.filter.outputs.compose == 'true'
         shell: bash
-        run: node --test .github/tests/integration/gateway.test.js 2>&1 | tee "$RUNNER_TEMP/ingress.log"
+        run: node --test gateway/tests/unit/*.test.js gateway/tests/integration/*.test.js 2>&1 | tee "$RUNNER_TEMP/ingress.log"
       - name: Set up locked Python tooling
         if: steps.filter.outputs.release == 'true' || steps.filter.outputs.automation == 'true'
         uses: ./.github/actions/setup-uv
@@ -203,29 +203,33 @@ jobs:
         run: node .github/scripts/run-automation-tests.js 2>&1 | tee "$RUNNER_TEMP/automation.log"
       - id: ingress-report
         if: always()
-        env:
-          SCOPE: ${{ steps.scope.outcome }}
-          APPLICABLE: ${{ steps.filter.outputs.compose }}
-          OUTCOME: ${{ steps.ingress.outcome }}
-        run: node .github/scripts/report-test-result.js ingress
+        uses: ./.github/actions/report-test-result
+        with:
+          suite: ingress
+          scope: ${{ steps.scope.outcome }}
+          applicable: ${{ steps.filter.outputs.compose }}
+          outcome: ${{ steps.ingress.outcome }}
       - id: release-report
         if: always()
-        env:
-          SCOPE: ${{ steps.scope.outcome }}
-          APPLICABLE: ${{ steps.filter.outputs.release }}
-          OUTCOME: ${{ steps.release-tests.outcome }}
-        run: node .github/scripts/report-test-result.js release
+        uses: ./.github/actions/report-test-result
+        with:
+          suite: release
+          scope: ${{ steps.scope.outcome }}
+          applicable: ${{ steps.filter.outputs.release }}
+          outcome: ${{ steps.release-tests.outcome }}
       - id: automation-report
         if: always()
-        env:
-          SCOPE: ${{ steps.scope.outcome }}
-          APPLICABLE: ${{ steps.filter.outputs.automation }}
-          OUTCOME: ${{ steps.automation.outcome }}
-        run: node .github/scripts/report-test-result.js automation
+        uses: ./.github/actions/report-test-result
+        with:
+          suite: automation
+          scope: ${{ steps.scope.outcome }}
+          applicable: ${{ steps.filter.outputs.automation }}
+          outcome: ${{ steps.automation.outcome }}
       - name: Require every applicable validation suite
         if: >-
-          always() && (steps.ingress-report.outputs.ingress_status == 'failure' ||
-          steps.release-report.outputs.release_status == 'failure' ||
+          always() && (steps.ingress-report.outputs.status == 'failure' ||
+          steps.release-report.outputs.status == 'failure' ||
+          steps.automation-report.outputs.status == 'failure' ||
           steps.automation-report.outcome != 'success' ||
           (steps.filter.outputs.automation == 'true' && steps.automation.outcome != 'success'))
         run: exit 1
@@ -272,22 +276,16 @@ jobs:
         run: npm ci
 
       - name: Run frontend tests and production build
-        id: test_run
-        continue-on-error: true
+        id: checks
+        uses: ./.github/actions/run-app-checks
         env:
           CI: true
-        shell: bash
-        run: node "$GITHUB_WORKSPACE/.github/scripts/run-app-checks.js" test-frontend 2>&1 | tee test_output.txt
-
-      - name: Test summary
-        id: test_summary
-        if: always()
-        env:
-          CHECK_EXIT_CODE: ${{ steps.test_run.outcome == 'success' && '0' || '1' }}
-        run: node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" test_output.txt --exit-code "$CHECK_EXIT_CODE"
+        with:
+          check: test-frontend
+          working_directory: subject/frontend
 
       - name: Retain bounded failure diagnostics
-        if: always() && steps.test_summary.outputs.status != 'success'
+        if: always() && steps.checks.outputs.status != 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: failure-diagnostics-${{ github.job }}
@@ -296,11 +294,11 @@ jobs:
           retention-days: 7
 
       - name: Fail if tests failed
-        if: steps.test_run.outcome != 'success'
+        if: steps.checks.outputs.status != 'success'
         run: exit 1
     outputs:
-      status: ${{ steps.test_summary.outputs.status }}
-      log: ${{ steps.test_summary.outputs.log }}
+      status: ${{ steps.checks.outputs.status || 'failure' }}
+      log: ${{ steps.checks.outputs.log || 'No check output was produced.' }}
 
   backend-tests:
     name: Backend Tests (Django)
@@ -329,20 +327,14 @@ jobs:
           project-directory: subject/backend
 
       - name: Run backend tests
-        id: test_run
-        continue-on-error: true
-        shell: bash
-        run: node "$GITHUB_WORKSPACE/.github/scripts/run-app-checks.js" test-backend 2>&1 | tee test_output.txt
-
-      - name: Test summary
-        id: test_summary
-        if: always()
-        env:
-          CHECK_EXIT_CODE: ${{ steps.test_run.outcome == 'success' && '0' || '1' }}
-        run: node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" test_output.txt --exit-code "$CHECK_EXIT_CODE"
+        id: checks
+        uses: ./.github/actions/run-app-checks
+        with:
+          check: test-backend
+          working_directory: subject/backend
 
       - name: Retain bounded failure diagnostics
-        if: always() && steps.test_summary.outputs.status != 'success'
+        if: always() && steps.checks.outputs.status != 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: failure-diagnostics-${{ github.job }}
@@ -351,11 +343,11 @@ jobs:
           retention-days: 7
 
       - name: Fail if tests failed
-        if: steps.test_run.outcome != 'success'
+        if: steps.checks.outputs.status != 'success'
         run: exit 1
     outputs:
-      status: ${{ steps.test_summary.outputs.status }}
-      log: ${{ steps.test_summary.outputs.log }}
+      status: ${{ steps.checks.outputs.status || 'failure' }}
+      log: ${{ steps.checks.outputs.log || 'No check output was produced.' }}
 
   automation-tests:
     name: Automation Tests (Node)
@@ -398,21 +390,14 @@ jobs:
         run: node "$GITHUB_WORKSPACE/.github/scripts/install-actionlint.js"
 
       - name: Run repository automation tests
-        id: test_run
-        continue-on-error: true
-        shell: bash
-        run: node "$GITHUB_WORKSPACE/.github/scripts/run-app-checks.js" test-automation 2>&1 | tee automation_test_output.txt
-
-      - name: Test summary
-        id: test_summary
-        if: always()
-        shell: bash
-        env:
-          CHECK_EXIT_CODE: ${{ steps.test_run.outcome == 'success' && '0' || '1' }}
-        run: node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" automation_test_output.txt --exit-code "$CHECK_EXIT_CODE"
+        id: checks
+        uses: ./.github/actions/run-app-checks
+        with:
+          check: test-automation
+          working_directory: subject
 
       - name: Retain bounded failure diagnostics
-        if: always() && steps.test_summary.outputs.status != 'success'
+        if: always() && steps.checks.outputs.status != 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: failure-diagnostics-${{ github.job }}
@@ -421,11 +406,11 @@ jobs:
           retention-days: 7
 
       - name: Fail if tests failed
-        if: steps.test_run.outcome != 'success'
+        if: steps.checks.outputs.status != 'success'
         run: exit 1
     outputs:
-      status: ${{ steps.test_summary.outputs.status }}
-      log: ${{ steps.test_summary.outputs.log }}
+      status: ${{ steps.checks.outputs.status || 'failure' }}
+      log: ${{ steps.checks.outputs.log || 'No check output was produced.' }}
 
   development-images:
     name: Development image builds

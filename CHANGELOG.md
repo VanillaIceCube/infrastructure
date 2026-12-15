@@ -6,9 +6,25 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
-- The [workflow audit](docs/ARCHITECTURE.md#github-automation) accepts Agent Hub’s new test directories. [Triage Project](docs/MAINTENANCE.md#migration-and-rollback) accepts the optional Clerk Kent secrets while continuing to run only the board job.
+- Use `GATEWAY_DEPLOY_ENABLED` for gateway releases and [agent switches](docs/SETUP.md#agent-switches) for review publishing and triage. App releases translate the public feedback switch to Django’s numeric setting.
+- Reusable actions now own app checks, lint change detection, test reports, malware scanning, deployment recording and Dependabot policy. [Action reference](docs/MAINTENANCE.md#shared-github-actions)
+- Apps keep workflow tests directly in `.github/tests/`. Infrastructure and Agent Hub group tests by script, action and workflow. CI checks for missing or misplaced tests and runs each app’s tests alongside shared checks.
+- The [gateway tests](gateway/README.md#checks) now separate transport checks, Docker integration tests and fixtures under `gateway/tests/`.
+- [Contributor guidance](AGENTS.md#simplify-the-change) now calls for updating callers together and letting outdated callers fail clearly.
+- The [workflow guide](docs/WORKFLOWS.md#new-github-issues) explains when Clerk Kent runs and how to finish triage on an existing issue.
+
+## 2026-12-13
+
+### Changed
+
+- The project workflow adds issues to the board and leaves author and feedback checks to Agent Hub. Reopening an issue still restores board membership only.
+- The reviewer audit and Dependabot policy now use the same [required check names](.github/config/required-checks.json). All three reviewer approvals are still required for automatic merging.
 
 ## 2026-12-12
+
+### Added
+
+- Project intake sends newly opened issues to Agent Hub for triage. Application releases no longer install feedback workers or deliver feedback AI credentials to the host. [Upgrade instructions](deploy/README.md#retire-the-feedback-service)
 
 ### Fixed
 
