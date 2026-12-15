@@ -83,10 +83,10 @@ jobs:
           DJANGO_EMAIL_TIMEOUT: ${{ vars.DJANGO_EMAIL_TIMEOUT }}
           DJANGO_DEFAULT_FROM_EMAIL: ${{ vars.DJANGO_DEFAULT_FROM_EMAIL }}
 __EXTRA_ENV__
-          DJANGO_FEEDBACK_PUBLIC_ENABLED: ${{ vars.DJANGO_FEEDBACK_PUBLIC_ENABLED }}
+          DJANGO_PUBLIC_FEEDBACK_ENABLED: ${{ vars.DJANGO_PUBLIC_FEEDBACK_ENABLED == 'true' && '1' || '0' }}
           DJANGO_FEEDBACK_APP_VERSION: ${{ vars.DJANGO_FEEDBACK_APP_VERSION || github.sha }}
           CLERK_KENT_APP_ID: ${{ vars.CLERK_KENT_APP_ID }}
-          CLERK_KENT_PRIVATE_KEY: ${{ vars.DJANGO_FEEDBACK_PUBLIC_ENABLED == '1' && secrets.CLERK_KENT_PRIVATE_KEY || '' }}
+          CLERK_KENT_PRIVATE_KEY: ${{ vars.DJANGO_PUBLIC_FEEDBACK_ENABLED == 'true' && secrets.CLERK_KENT_PRIVATE_KEY || '' }}
         shell: bash
         run: |
           umask 077

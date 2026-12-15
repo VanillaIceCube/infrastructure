@@ -16,7 +16,12 @@ test("production runs require the owner on env-prod and serialize deployments", 
   for (const actor of ["github.actor", "github.triggering_actor"]) {
     assert.ok(job.if.includes(actor + " == github.repository_owner"));
   }
-  assert.ok(job.if.includes("vars.DEPLOY_ENABLED == 'true'"));
+  assert.ok(job.if.includes("vars.GATEWAY_DEPLOY_ENABLED == 'true'"));
+  const transport = job.steps.filter(step => step.run?.includes("gateway_transport.py"));
+  assert.equal(transport.length, 2);
+  for (const step of transport) {
+    assert.equal(step.env.GATEWAY_DEPLOY_ENABLED, "${{ vars.GATEWAY_DEPLOY_ENABLED }}");
+  }
   assert.ok(job.if.includes("github.repository == 'VanillaIceCube/infrastructure'"));
   assert.deepEqual(job.permissions, { contents: "read" });
 });

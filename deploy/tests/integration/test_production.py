@@ -44,10 +44,10 @@ class BundleTests(unittest.TestCase):
     def test_public_feedback_requires_github_credentials(self):
         bundle = Path(self.enterContext(tempfile.TemporaryDirectory()))
         settings = bundle / ".backend.env"
-        settings.write_text("DJANGO_FEEDBACK_PUBLIC_ENABLED=0\n")
+        settings.write_text("DJANGO_PUBLIC_FEEDBACK_ENABLED=0\n")
         self.assertIsNone(release.validate_feedback_settings(bundle))
         public = (
-            "DJANGO_FEEDBACK_PUBLIC_ENABLED=1\n"
+            "DJANGO_PUBLIC_FEEDBACK_ENABLED=1\n"
             "DJANGO_FEEDBACK_REPOSITORY=owner/app\n"
             "CLERK_KENT_APP_ID=12\n"
         )
@@ -335,7 +335,9 @@ class LaunchTests(unittest.TestCase):
 
     def test_legacy_service_blocks_migration(self):
         (self.root / "feedback-worker.enabled").touch()
-        with self.assertRaisesRegex(release.ReleaseError, "Retire the old feedback service"):
+        with self.assertRaisesRegex(
+            release.ReleaseError, "Retire the old feedback service"
+        ):
             release.deploy(self.root, self.bundle)
 
     def test_launch_checks_the_host_before_and_after_starting_the_services(self):

@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Use `GATEWAY_DEPLOY_ENABLED` for gateway releases and [agent switches](docs/SETUP.md#agent-switches) for review publishing and triage. App releases translate the public feedback switch to Django’s numeric setting.
 - Reusable actions now own app checks, lint change detection, test reports, malware scanning, deployment recording and Dependabot policy. [Action reference](docs/MAINTENANCE.md#shared-github-actions)
 - Apps keep workflow tests directly in `.github/tests/`. Infrastructure and Agent Hub group tests by script, action and workflow. CI checks for missing or misplaced tests and runs each app’s tests alongside shared checks.
 - The [gateway tests](gateway/README.md#checks) now separate transport checks, Docker integration tests and fixtures under `gateway/tests/`.

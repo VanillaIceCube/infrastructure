@@ -30,7 +30,12 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("CLERK_KENT_PRIVATE_KEY", before + after)
         self.assertEqual(step.count("secrets.CLERK_KENT_PRIVATE_KEY"), 1)
         self.assertNotIn("toJSON(secrets", step)
-        self.assertIn("vars.DJANGO_FEEDBACK_PUBLIC_ENABLED == '1'", step)
+        enabled = "vars.DJANGO_PUBLIC_FEEDBACK_ENABLED == 'true'"
+        self.assertIn(
+            "DJANGO_PUBLIC_FEEDBACK_ENABLED: ${{ " + enabled + " && '1' || '0' }}",
+            step,
+        )
+        self.assertIn(enabled + " && secrets.CLERK_KENT_PRIVATE_KEY", step)
         self.assertNotIn("FEEDBACK_TRIAGE", workflow)
         self.assertNotIn("CLERK_KENT_OPENAI_API_KEY", workflow)
         self.assertIn(
@@ -46,7 +51,7 @@ class ContractTests(unittest.TestCase):
             env = environment() | {
                 "GITHUB_OUTPUT": str(output),
                 "CLERK_KENT_PRIVATE_KEY": key,
-                "DJANGO_FEEDBACK_PUBLIC_ENABLED": "1",
+                "DJANGO_PUBLIC_FEEDBACK_ENABLED": "1",
             }
             with (
                 patch.dict(os.environ, env, clear=True),

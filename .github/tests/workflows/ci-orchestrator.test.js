@@ -115,7 +115,7 @@ test("PR gates deliver independent results to the same three trusted reviewers",
   assert.deepEqual(ci.on.pull_request["branches-ignore"], ["env-prod"]);
   assert.deepEqual(Object.keys(ci.on), ["pull_request"]);
   const security = ["codeql", "dependency-vulnerability", ...(app ? ["dependency-malware"] : []), "secrets"];
-  const publishFromRepository = "${{ vars.AGENT_HUB_PUBLISH_REVIEWS == 'true' }}";
+  const publishFromRepository = "${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}";
   for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"]]) {
     assert.equal(ci.jobs[job].uses, app ? shared("infrastructure", file) : `./.github/workflows/${file}.yml`);
     assert.equal(ci.jobs[job].with.application, app);
@@ -129,8 +129,7 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     assert.equal(job.uses, shared("agent-hub", file));
     assert.equal(job.name, name);
     assert.deepEqual(job.needs ?? [], needs);
-    // Consumers on older revisions still publish using the previous input.
-    assert.ok(job.with.publish === publishFromRepository || (app && job.with.publish === true),
+    assert.equal(job.with.publish, publishFromRepository,
       `${id} must use the shared reviewer publication setting`);
     assert.deepEqual(Object.keys(job.secrets).sort(), secrets.sort());
     for (const key of secrets) assert.equal(job.secrets[key], "${{ secrets." + key + " }}");

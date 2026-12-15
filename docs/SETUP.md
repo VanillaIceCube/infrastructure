@@ -40,6 +40,10 @@ Restart Codex and type `/mcp` to confirm `playwright` is connected. Use a dispos
 
 ## ⚙️ Repository settings
 
+### Agent switches
+
+Set `AGENT_HUB_REVIEW_PUBLISHING_ENABLED=true` to post PR reviews and `AGENT_HUB_SECURITY_TRIAGE_ENABLED=true` to maintain alert tickets. Enable Clerk Kent with `AGENT_HUB_ISSUE_TRIAGE_ENABLED=true` after configuring access. [Agent switches](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#agent-switches)
+
 ### JudeVerse project intake
 
 Store a dedicated credential as the `JUDEVERSE_PROJECT_TOKEN` Actions repository secret in infrastructure, agent-hub, fullstack-template, macromapper, mera-mera-no-mi-chest and notoli. For the user-owned project and these public repositories, use a classic personal access token with the `project` scope from an account with write access to JudeVerse. Rotate it in each caller before expiry. [GitHub Projects API authentication](https://docs.github.com/en/issues/planning-and-tracking-with-projects/automating-your-project/using-the-api-to-manage-projects)

@@ -613,7 +613,7 @@ def migrate(bundle, image, database):
 def validate_feedback_settings(bundle):
     with (bundle / ".backend.env").open(encoding="utf-8") as stream:
         environment = dict(line.rstrip("\n").split("=", 1) for line in stream)
-    if environment.get("DJANGO_FEEDBACK_PUBLIC_ENABLED") != "1":
+    if environment.get("DJANGO_PUBLIC_FEEDBACK_ENABLED") != "1":
         return
 
     for key in ("DJANGO_FEEDBACK_REPOSITORY", "CLERK_KENT_APP_ID"):
@@ -634,7 +634,9 @@ def deploy(root, bundle):
     release = validate_bundle(bundle)
     validate_feedback_settings(bundle)
     # An older release may still have a process writing to the database.
-    if (root / "feedback-worker.enabled").exists() or (root / "feedback-worker").is_symlink():
+    if (root / "feedback-worker.enabled").exists() or (
+        root / "feedback-worker"
+    ).is_symlink():
         raise ReleaseError("Retire the old feedback service before migrating SQLite.")
     check_host(root, require_app=False)
     database = current_database(root)

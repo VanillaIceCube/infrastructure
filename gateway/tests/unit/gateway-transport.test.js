@@ -38,7 +38,7 @@ test('gateway transport isolates credentials and rejects unauthorized deployment
   }
   const env = {
     PATH: dir + path.delimiter + process.env.PATH, HOME: dir, TMPDIR: dir,
-    GH_TOKEN: 'fixture-token', DEPLOY_SSH_KEY: 'fixture-key', DEPLOY_ENABLED: 'true',
+    GH_TOKEN: 'fixture-token', DEPLOY_SSH_KEY: 'fixture-key', GATEWAY_DEPLOY_ENABLED: 'true',
     DEPLOY_HOST: 'fixture.invalid', DEPLOY_PORT: '22', DEPLOY_USER: 'operator', DEPLOY_HOST_FINGERPRINT: 'SHA256:fixture',
     GITHUB_REPOSITORY: repo, GITHUB_REF: ref, GITHUB_SHA: sha, GITHUB_EVENT_NAME: 'push',
     GITHUB_ACTOR: 'VanillaIceCube', GITHUB_TRIGGERING_ACTOR: 'VanillaIceCube',
@@ -71,6 +71,8 @@ test('gateway transport isolates credentials and rejects unauthorized deployment
   fs.unlinkSync(contact);
   const otherSha = 'b'.repeat(40);
   const rejected = [
+    [{ GATEWAY_DEPLOY_ENABLED: 'false' }, 'Gateway deployment is disabled'],
+    [{ GATEWAY_DEPLOY_ENABLED: undefined }, 'Gateway deployment is disabled'],
     [{ GITHUB_WORKFLOW_REF: repo + '/.github/workflows/other.yml@' + ref }, 'Only the promoted gateway workflow may deploy'],
     [{ GITHUB_ACTOR: 'contributor' }, 'Only the owner may authorize'],
     [{ GITHUB_TRIGGERING_ACTOR: 'contributor' }, 'Only the owner may authorize'],

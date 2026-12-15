@@ -39,7 +39,7 @@ The origin certificate and key are `origin.pem` and `origin.key`. Compose mounts
 
 ## 🚀 Operations
 
-The owner promotes a reviewed source tree to `env-prod`. The [gateway workflow](../.github/workflows/ci-deploy.yml) also permits an owner-triggered dispatch on that branch. It requires `DEPLOY_ENABLED=true`, checks the original and retrying actors and the exact source and workflow before loading the SSH key. Repository settings hold the SSH host, port, user, independently verified fingerprint, and private key. [Gateway authorization decision](https://github.com/VanillaIceCube/JudeAndrewAlabaInfrastructure/issues/41)
+The owner promotes a reviewed source tree to `env-prod`. The [gateway workflow](../.github/workflows/ci-deploy.yml) also permits an owner-triggered dispatch on that branch. It requires `GATEWAY_DEPLOY_ENABLED=true`, checks the original and retrying actors and the exact source and workflow before loading the SSH key. Repository settings hold the SSH host, port, user, independently verified fingerprint, and private key. [Gateway authorization decision](https://github.com/VanillaIceCube/JudeAndrewAlabaInfrastructure/issues/41)
 
 For trigger conditions and GitHub settings, see [gateway workflows](../docs/WORKFLOWS.md) and [repository setup](../docs/SETUP.md).
 
