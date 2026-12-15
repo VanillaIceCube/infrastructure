@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## 2026-12-14
 
+### Added
+
+- The [project intake guide](docs/SETUP.md#judeverse-project-intake) explains how to verify assignment history and status sync for ordinary issues and security alerts.
+
 ### Changed
 
 - Use `GATEWAY_DEPLOY_ENABLED` for gateway releases and [agent switches](docs/SETUP.md#agent-switches) for review publishing and triage. App releases translate the public feedback switch to Django’s numeric setting.
