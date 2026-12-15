@@ -72,14 +72,7 @@ def build(target, env):
     target.mkdir(mode=0o700)  # no overwrite or reuse of an attempt
     bundle = target / identity
     bundle.mkdir(mode=0o700)
-    sources = (
-        "compose.yml",
-        "release.py",
-        "workers/__init__.py",
-        "workers/feedback_worker.py",
-        "app.json",
-    )
-    (bundle / "workers").mkdir(mode=0o700)
+    sources = ("compose.yml", "release.py", "app.json")
     for name in sources:
         shutil.copyfile(Path(__file__).parent / name, bundle / name)
     (bundle / ".backend.env").write_text(
@@ -101,8 +94,6 @@ REPOSITORY = "VanillaIceCube/infrastructure"
 SOURCE = "deploy"
 FILES = {
     "deploy/production/release.py": "release.py",
-    "deploy/production/workers/__init__.py": "workers/__init__.py",
-    "deploy/production/workers/feedback_worker.py": "workers/feedback_worker.py",
     "deploy/production/build_bundle.py": "build_bundle.py",
     **{
         f"deploy/tests/{name}": f"tests/{name}"
@@ -114,7 +105,6 @@ FILES = {
             "integration/test_launch_docker.py",
             "integration/test_preflight.py",
             "integration/test_production.py",
-            "integration/test_feedback_worker.py",
         )
     },
 }

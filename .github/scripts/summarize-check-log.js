@@ -55,27 +55,18 @@ function saveArtifact(source, text) {
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    name: { type: "string", default: "log" },
-    status: { type: "string" },
     "exit-code": { type: "string" },
     "summary-lines": { type: "string" },
     "tail-lines": { type: "string" },
   },
 });
 if (positionals.length !== 1) throw new Error("Expected a source log path");
-if (values.status !== undefined && !["success", "failure"].includes(values.status)) {
-  throw new Error("--status must be success or failure");
-}
-if (values.status !== undefined && values["exit-code"] !== undefined) {
-  throw new Error("Use only one of --status or --exit-code");
-}
 if (values["summary-lines"] !== undefined && values["tail-lines"] !== undefined) {
   throw new Error("Use only one of --summary-lines or --tail-lines");
 }
 for (const key of ["summary-lines", "tail-lines"]) {
   if (values[key] !== undefined && !/^[+-]?\d+$/.test(values[key])) throw new Error(`--${key} requires an integer`);
 }
-if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(values.name)) throw new Error("Invalid GitHub output name");
 
 const [source] = positionals;
 const tailLines = Number(values["tail-lines"]);
@@ -94,7 +85,6 @@ if (tailLines) {
 
 const output = [];
 if (values["exit-code"] !== undefined) output.push(`status=${values["exit-code"] === "0" ? "success" : "failure"}`);
-if (values.status !== undefined) output.push(`${values.name}_status=${values.status}`);
 const delimiter = `LOG_${randomUUID().replaceAll("-", "")}`;
-output.push(`${values.name}<<${delimiter}`, content, delimiter, "");
+output.push(`log<<${delimiter}`, content, delimiter, "");
 fs.appendFileSync(process.env.GITHUB_OUTPUT, output.join("\n"));

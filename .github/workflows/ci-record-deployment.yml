@@ -48,6 +48,6 @@ jobs:
           ref: ${{ job.workflow_sha }}
           persist-credentials: false
       - name: Record the production outcome in the calling repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/record-deployment.js
+        uses: ./.github/actions/record-deployment
+        with:
+          github_token: ${{ github.token }}

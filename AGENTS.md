@@ -5,8 +5,8 @@
 Mera Mera no Mi Chest, Notoli, and MacroMapper are JudeVerse applications built on FullStackTemplate. Notoli owns boards, lists, and collaboration. MacroMapper owns food, meal estimates, and the nutrition diary. Each app owns its product data, credentials, authorization, and app-specific MCP tools.
 
 - **FullStackTemplate** owns the reusable React/Django foundation and the canonical Python MCP framework.
-- **Infrastructure** owns shared hosting, ingress, release tooling, CI gates, and scanners.
-- **AgentHub** (`agent-hub`) owns shared AI reviewers, prompts, review actions, and security alert triage.
+- **Infrastructure** owns shared hosting, ingress, release tooling, CI gates, scanners and JudeVerse project membership.
+- **AgentHub** (`agent-hub`) owns the AI reviewers, prompts, review actions, issue classification and security alert triage.
 
 In this repository, change the shared gateway, release engine, or CI checks. Verify changes to a shared contract against each affected app’s configuration.
 
@@ -23,6 +23,7 @@ Write code that a human maintainer can read, debug, and own. A reviewer should b
 ### Simplify the change
 
 - Solve the requested problem at its source. Build for the inputs and callers the project supports today. Leave speculative options, extension points, and unrelated cleanup out of the diff.
+- When you change a path, interface, or configuration, update its callers, tests, and documentation together. Let outdated callers fail clearly. Do not keep old entry points, aliases, or fallback behavior to make them work.
 - Keep one implementation of each business rule. Before consolidating paths, trace their callers, permissions, side effects, and failure behavior. Preserve meaningful differences between the sister apps.
 - Trace environment variables from their documented inputs through workflows and actions to the code that reads them. Define the default where the decision is made and pass overrides through callers. Verify behavior with the variable unset and with an explicit value.
 - Remove dead code, unused imports, stale configuration, and obsolete fallbacks that the change exposes. Check references, including registrations and configuration-driven callers, before deleting. Flag uncertain deletions for human review.
@@ -67,6 +68,9 @@ Check the active session's system-provided agent identity before adding Codex at
 
 - Changing ingress, host preparation, routes, or trust? Read the [gateway guide](gateway/README.md).
 - Changing the launcher, bundle, backups, or consumer parity check? Read the [application release standard](deploy/README.md).
+- Keep triggers, permissions, credentials and job order in workflows. Give each reusable operation an action with its private helpers. Reserve `.github/scripts/` for shared utilities and standalone commands.
+- Pair each GitHub script, action and workflow with a matching `<name>.test.js` in `.github/tests/scripts/`, `actions/` or `workflows/`. Keep `fixtures/` alongside those groups.
+- Keep gateway tests under `gateway/tests/` and application release tests under `deploy/tests/`. Use `unit/`, `integration/` and `fixtures/` in both.
 - Changing shared checks, alert coverage, or settings? Read the [workflow guide](docs/MAINTENANCE.md#shared-ci-for-applications) and [GitHub setup](docs/SETUP.md).
 
 ## 🎟️ Ticket workflow

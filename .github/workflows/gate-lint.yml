@@ -195,9 +195,9 @@ jobs:
 
       - name: Detect changes
         id: git-changes
-        env:
-          AUTOFIX_ENABLED: ${{ needs.changes.outputs.autofix == 'true' }}
-        run: node "$GITHUB_WORKSPACE/.github/scripts/detect-lint-fixes.js"
+        uses: ./.github/actions/detect-lint-fixes
+        with:
+          enabled: ${{ needs.changes.outputs.autofix == 'true' }}
 
       - name: Set up Lint Eastwood bot
         id: lint-eastwood-bot
@@ -214,7 +214,7 @@ jobs:
         if: >-
           needs.changes.outputs.autofix == 'true' &&
           steps.git-changes.outputs.changed == 'true'
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7
         with:
           repository: subject
           commit_message: "Github Actions: Prettier & ESLint automatic lint fixes"
@@ -231,24 +231,18 @@ jobs:
         run: git remote set-url --push origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
       - name: Lint checks
-        id: lint_checks
-        continue-on-error: true
-        shell: bash
-        run: node "$GITHUB_WORKSPACE/.github/scripts/run-app-checks.js" lint-frontend 2>&1 | tee lint_output.txt
-
-      - name: Lint summary
-        id: lint_summary
-        if: always()
-        env:
-          CHECK_EXIT_CODE: ${{ steps.lint_checks.outcome == 'success' && '0' || '1' }}
-        run: node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" lint_output.txt --exit-code "$CHECK_EXIT_CODE" --tail-lines 200
+        id: checks
+        uses: ./.github/actions/run-app-checks
+        with:
+          check: lint-frontend
+          working_directory: subject/frontend
 
       - name: Fail if lint failed
-        if: steps.lint_checks.outcome != 'success'
+        if: steps.checks.outputs.status != 'success'
         run: exit 1
     outputs:
-      status: ${{ steps.lint_summary.outputs.status }}
-      log: ${{ steps.lint_summary.outputs.log }}
+      status: ${{ steps.checks.outputs.status || 'failure' }}
+      log: ${{ steps.checks.outputs.log || 'No lint output captured.' }}
 
   lint-backend:
     name: Lint Backend (Ruff)
@@ -298,9 +292,9 @@ jobs:
 
       - name: Detect changes
         id: git-changes
-        env:
-          AUTOFIX_ENABLED: ${{ needs.changes.outputs.autofix == 'true' }}
-        run: node "$GITHUB_WORKSPACE/.github/scripts/detect-lint-fixes.js"
+        uses: ./.github/actions/detect-lint-fixes
+        with:
+          enabled: ${{ needs.changes.outputs.autofix == 'true' }}
 
       - name: Set up Lint Eastwood bot
         id: lint-eastwood-bot
@@ -317,7 +311,7 @@ jobs:
         if: >-
           needs.changes.outputs.autofix == 'true' &&
           steps.git-changes.outputs.changed == 'true'
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7
+        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6 # v7
         with:
           repository: subject
           commit_message: "Github Actions: Ruff automatic lint fixes"
@@ -334,24 +328,18 @@ jobs:
         run: git remote set-url --push origin "https://github.com/${GITHUB_REPOSITORY}.git"
 
       - name: Ruff checks
-        id: lint_checks
-        continue-on-error: true
-        shell: bash
-        run: node "$GITHUB_WORKSPACE/.github/scripts/run-app-checks.js" lint-backend 2>&1 | tee lint_output.txt
-
-      - name: Lint summary
-        id: lint_summary
-        if: always()
-        env:
-          CHECK_EXIT_CODE: ${{ steps.lint_checks.outcome == 'success' && '0' || '1' }}
-        run: node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" lint_output.txt --exit-code "$CHECK_EXIT_CODE" --tail-lines 200
+        id: checks
+        uses: ./.github/actions/run-app-checks
+        with:
+          check: lint-backend
+          working_directory: subject/backend
 
       - name: Fail if lint failed
-        if: steps.lint_checks.outcome != 'success'
+        if: steps.checks.outputs.status != 'success'
         run: exit 1
     outputs:
-      status: ${{ steps.lint_summary.outputs.status }}
-      log: ${{ steps.lint_summary.outputs.log }}
+      status: ${{ steps.checks.outputs.status || 'failure' }}
+      log: ${{ steps.checks.outputs.log || 'No lint output captured.' }}
 
   lint-results:
     name: Lint Results

@@ -24,7 +24,9 @@ async function install() {
   fs.appendFileSync(process.env.GITHUB_PATH, `${toolDir}\n`);
 }
 
-install().catch((error) => {
+if (require.main === module) install().catch((error) => {
   console.error(error.message);
   process.exitCode = 1;
 });
+
+module.exports = { install };

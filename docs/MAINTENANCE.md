@@ -6,7 +6,7 @@
 
 ## 🧭 Scope and ownership
 
-Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns AI reviews and alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
+Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns PR reviews, issue classification and security alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
 
 Follow FullStackTemplate’s rollout policy for shared changes. Record adoption or an owner-approved deferral for each affected repo before closing the parent ticket. Gateway and host changes also require Infrastructure’s own review and authorization. [Shared ownership and rollout](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#scope-and-ownership) · [Main-first releases](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#main-first-releases)
 
@@ -32,7 +32,7 @@ The [application validator](../.github/scripts/validate-repository.js) reads the
 
 ### Migration and rollback
 
-The four external `triage-project.yml` callers use `VanillaIceCube/infrastructure/.github/workflows/triage-project.yml@main` and pass `JUDEVERSE_PROJECT_TOKEN`. This workflow also handles Infrastructure’s own issue events. It checks out its resolved Infrastructure commit and runs the local `judeverse-project` action.
+Agent Hub, FullStackTemplate, MacroMapper, Mera and Notoli call [Triage Project](../.github/workflows/triage-project.yml) at `@main`. Infrastructure also runs it for its own issues. Each caller passes `JUDEVERSE_PROJECT_TOKEN` for [board membership](../.github/actions/judeverse-project/action.yml) and its own `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_OPENAI_API_KEY` secrets for [issue intake](SETUP.md#judeverse-project-intake).
 
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
 
@@ -67,6 +67,10 @@ Verify the remaining new contexts on fresh human and Dependabot PRs, including d
 
 ### Protected Dependabot auto-merge
 
+The policy must belong to the latest pull request CI run and attempt for the head commit. [GitHub can attach an API-created check to an older suite](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#check-runs-created-with-github_token-stay-expected). That check can look green in the commit history while the merge box still says **Expected**. The publisher stops if the suite differs or cannot be verified.
+
+If this happens, leave the PR open. Check the run, head and suite IDs. For an older event, follow the newest CI run. For a misplaced check, request a fresh head from the author or Dependabot and verify the new reviews and required checks in the merge box. A rerun on the same commit can reuse the older suite. Never use an override or a direct merge API call to clear an unresolved policy.
+
 Give each CodeQL analyzer a literal job name. GitHub can report the unevaluated name expression for a skipped job, and Dependabot Policy looks up the check by its exact name.
 
 The policy uses the changed paths returned by GitHub. An empty list selects no file-specific checks. Fetch errors propagate, and the policy still requires the independent gates and current-head reviewer approvals.
@@ -85,7 +89,7 @@ AgentHub owns issue matching, native field selection and recovery after a partia
 
 ## 🧪 Checks and diagnostics
 
-The automation lint and test jobs read their Node version from `.github/package.json`. Run from the repository root with Git, Bash, Node and the locked Python environment. The Actionlint installer verifies the archive's pinned SHA-256 checksum, then extracts only the `actionlint` binary into a fresh directory under `RUNNER_TEMP`.
+The automation lint and test jobs read their Node version from `.github/package.json`. Run from the repository root with Git, Bash, `jq`, Node and the locked Python environment. The Actionlint installer verifies the archive's pinned SHA-256 checksum, then extracts only the `actionlint` binary into a fresh directory under `RUNNER_TEMP`.
 
 ```sh
 npm ci --prefix .github --ignore-scripts --no-audit --no-fund
@@ -96,7 +100,7 @@ docker compose -f compose.yml config --quiet
 node .github/scripts/validate-workflows.js --lint
 ```
 
-The automation runner discovers suites in both directories, with two exceptions. The ingress step runs the [gateway suite](../.github/tests/integration/gateway.test.js) with Docker, isolated networks, OpenSSL and fixture images. Each application’s automation job runs the [uv bootstrap suite](../.github/tests/integration/uv-bootstrap.test.js) against its two backend Dockerfiles.
+The automation runner and layout audit use the same [test locations](ARCHITECTURE.md#github-automation). The four apps keep workflow tests directly in `.github/tests/`. Infrastructure and Agent Hub group tests by source. App runs also include the [shared CI checks](../.github/tests/workflows/ci-orchestrator.test.js) against that app’s workflows and Dockerfiles. The ingress job runs the [gateway checks](../gateway/README.md#checks) separately.
 
 Shared release changes render a disposable application from [the local fixture](../deploy/tests/fixtures) and run its release tests. Use a disposable Docker daemon for ingress and release checks. Gate jobs keep the command’s exit status when writing bounded diagnostics for Lint Eastwood.
 
@@ -110,6 +114,13 @@ CodeQL queries the configured languages. Dependency Review and malware advisorie
 
 | Action | What it does |
 | --- | --- |
+| [detect-lint-fixes](../.github/actions/detect-lint-fixes/action.yml) | Checks the app checkout for tracked changes before the workflow grants the lint bot access. |
+| [run-app-checks](../.github/actions/run-app-checks/action.yml) | Runs one app lint or test command and returns the status and bounded log. The workflow requires a successful result. |
+| [report-test-result](../.github/actions/report-test-result/action.yml) | Reports each Infrastructure suite as successful, failed or out of scope. |
+| [manage-dependabot-auto-merge](../.github/actions/manage-dependabot-auto-merge/action.yml) | Holds the check on the verified PR head, compares grants, checks eligible updates and completes the original check. |
+| [record-deployment](../.github/actions/record-deployment/action.yml) | Verifies deployment evidence before writing the outcome to the caller’s GitHub deployment history. |
+| [scan-packages-for-malware](../.github/actions/scan-packages-for-malware/action.yml) | Checks changed npm and PyPI dependencies from the bare Git repository against advisory feeds. |
+| [judeverse-project](../.github/actions/judeverse-project/action.yml) | Adds the issue to the shared project and verifies its lane. |
 | [review-dependencies](../.github/actions/review-dependencies/action.yml) | Runs GitHub Dependency Review at the shared severity threshold and reports the evidence for RoboCop. |
 | [setup-uv](../.github/actions/setup-uv/action.yml) | Installs the reviewed uv wheel and exposes the locked Python environment to subsequent steps. |
 | [setup-lint-bot](../.github/actions/setup-lint-bot/action.yml) | Configures the Lint Eastwood identity for an eligible application lint fix. |

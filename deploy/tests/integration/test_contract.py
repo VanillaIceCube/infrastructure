@@ -21,21 +21,6 @@ ROOT = Path(builder.__file__).resolve().parents[2]
 
 
 class ContractTests(unittest.TestCase):
-    def test_upload_restores_worker_directory_owner_before_launch(self):
-        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
-            encoding="utf-8"
-        )
-        activation = workflow.split("      - name: Activate only ", 1)[1]
-        before_launch, launcher, _ = activation.partition(
-            'python3 "$bundle/release.py"'
-        )
-        self.assertTrue(launcher)
-        self.assertIn('bundle="$DEPLOY_PATH/incoming/$RELEASE_ID"', before_launch)
-        self.assertIn(
-            'chown --no-dereference --reference="$bundle" "$bundle/workers"',
-            before_launch,
-        )
-
     def test_signing_key_is_scoped_to_the_bundle_step(self):
         workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
             encoding="utf-8"
@@ -45,8 +30,14 @@ class ContractTests(unittest.TestCase):
         self.assertNotIn("CLERK_KENT_PRIVATE_KEY", before + after)
         self.assertEqual(step.count("secrets.CLERK_KENT_PRIVATE_KEY"), 1)
         self.assertNotIn("toJSON(secrets", step)
-        self.assertIn("vars.DJANGO_FEEDBACK_PUBLIC_ENABLED == '1'", step)
-        self.assertIn("vars.FEEDBACK_TRIAGE_ENABLED == '1'", step)
+        enabled = "vars.DJANGO_PUBLIC_FEEDBACK_ENABLED == 'true'"
+        self.assertIn(
+            "DJANGO_PUBLIC_FEEDBACK_ENABLED: ${{ " + enabled + " && '1' || '0' }}",
+            step,
+        )
+        self.assertIn(enabled + " && secrets.CLERK_KENT_PRIVATE_KEY", step)
+        self.assertNotIn("FEEDBACK_TRIAGE", workflow)
+        self.assertNotIn("CLERK_KENT_OPENAI_API_KEY", workflow)
         self.assertIn(
             "exec python3 deploy/production/build_bundle.py release_bundle", step
         )
@@ -60,7 +51,7 @@ class ContractTests(unittest.TestCase):
             env = environment() | {
                 "GITHUB_OUTPUT": str(output),
                 "CLERK_KENT_PRIVATE_KEY": key,
-                "DJANGO_FEEDBACK_PUBLIC_ENABLED": "1",
+                "DJANGO_PUBLIC_FEEDBACK_ENABLED": "1",
             }
             with (
                 patch.dict(os.environ, env, clear=True),
@@ -113,16 +104,6 @@ class ContractTests(unittest.TestCase):
                 check=True,
             )
             self.assertIn("--bundle", result.stdout)
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    "-c",
-                    "from workers.feedback_worker import HostWorker",
-                ],
-                cwd=bundle,
-                check=True,
-            )
             self.assertNotIn("rollback", result.stdout)
             self.assertNotIn("shared-source", manifest)
 

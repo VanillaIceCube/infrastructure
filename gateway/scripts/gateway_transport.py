@@ -56,7 +56,8 @@ def authorization():
         "Only the promoted gateway workflow may deploy",
     )
     require(
-        os.environ.get("DEPLOY_ENABLED") == "true", "Gateway deployment is disabled"
+        os.environ.get("GATEWAY_DEPLOY_ENABLED") == "true",
+        "Gateway deployment is disabled",
     )
     require(
         run(["git", "rev-parse", "HEAD"]).strip() == source, "Checkout/source mismatch"

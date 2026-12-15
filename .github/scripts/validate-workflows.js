@@ -18,8 +18,6 @@ const deploymentCallers = new Set([
 const actions = ".github/actions";
 const scripts = ".github/scripts";
 const tests = ".github/tests";
-// The ingress step supplies Docker. Application checks supply the caller's Dockerfiles.
-const workflowIntegrationTests = ["integration/gateway.test.js", "integration/uv-bootstrap.test.js"];
 const fixtures = tests + "/fixtures";
 const workflowFile = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const sharedCiRepository = /^VanillaIceCube\/(?:infrastructure|agent-hub)$/i;
@@ -180,7 +178,9 @@ function deploymentReportingJob(proposed, repository) {
       checkout.with?.repository === "${{ job.workflow_repository }}" &&
       checkout.with.ref === "${{ job.workflow_sha }}" &&
       checkout.with["persist-credentials"] === "false" &&
-      report?.run === "node .github/scripts/record-deployment.js";
+      report?.uses === "./.github/actions/record-deployment" &&
+      isDeepStrictEqual(report.with, { github_token: "${{ github.token }}" }) &&
+      Object.keys(report).every(key => ["name", "uses", "with"].includes(key));
   }
   return deploymentCallers.has(repo) &&
     record.uses === "VanillaIceCube/infrastructure/" + deploymentReport + "@main" &&
@@ -322,10 +322,9 @@ function layoutProblem(file, testOwners, testDirectories) {
     return "keep action.yml and its implementation together in the action directory";
   }
   if (group === tests && !fixture) {
-    if (workflowIntegrationTests.includes(file.slice(tests.length + 1))) return;
     if (!testDirectories.includes(parent)) return "put automation suites directly in " + testDirectories.join(" or ");
     if (!name.endsWith(".test.js") || !kebab.test(name.slice(0, -8))) return "use <implementation-name>.test.js";
-    if (!testOwners.has(name.slice(0, -8))) return "name the test after its script, action implementation or workflow";
+    if (!testOwners.has(file)) return "name the test after its script, action implementation or workflow";
   }
   if (fixture && !kebab.test(path.posix.parse(name).name)) {
     return "use a lowercase, hyphen-separated fixture name";
@@ -395,16 +394,25 @@ function missingWorkflowScripts(document, files) {
   return missing;
 }
 
+// Choose the layout from the source directories so missing tests cannot change the rules.
+function testLayout(root) {
+  const hasHelpers = [scripts, actions].some(dir => fs.existsSync(path.join(root, dir)));
+  if (!hasHelpers) return { workflows: tests };
+  return { scripts: tests + "/scripts", actions: tests + "/actions", workflows: tests + "/workflows" };
+}
+
 function audit(root = process.cwd()) {
   const files = repositoryFiles(root);
-  const grouped = [tests + "/unit", tests + "/integration"];
-  // Older published consumers still discover their suites directly in .github/tests.
-  const testDirectories = grouped.some(dir => fs.existsSync(path.join(root, dir))) ? grouped : [tests];
+  const directories = testLayout(root);
+  const testDirectories = Object.values(directories);
   const testOwners = new Set();
+  const missingTests = [];
   for (const file of files) {
-    if (/^\.github\/(?:scripts\/[^/]+\.js|actions\/[^/]+\/[^/]+\.js|workflows\/[^/]+\.yml)$/.test(file)) {
-      testOwners.add(path.posix.parse(file).name);
-    }
+    if (!/^\.github\/(?:scripts\/[^/]+\.js|actions\/[^/]+\/[^/]+\.js|workflows\/[^/]+\.yml)$/.test(file)) continue;
+    const group = file.split("/")[1];
+    const expected = directories[group] + "/" + path.posix.parse(file).name + ".test.js";
+    testOwners.add(expected);
+    if (!files.has(expected)) missingTests.push(file + ": missing " + expected);
   }
   const callers = new Map();
   const declaredActions = new Set();
@@ -473,7 +481,7 @@ function audit(root = process.cwd()) {
       errors.push(folder + ": no local workflow or action calls this action");
     }
   }
-  return errors;
+  return errors.concat(missingTests.sort());
 }
 
 function lintWorkflows() {
@@ -505,7 +513,7 @@ function main(args) {
   if (problems.length) throw new Error(problems.join("\n"));
 }
 
-module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, workflowIntegrationTests };
+module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, testLayout };
 if (require.main === module) {
   try {
     main(process.argv.slice(2));

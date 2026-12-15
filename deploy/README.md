@@ -2,7 +2,7 @@
 
 <a id="shared-application-launcher"></a>
 
-[`release.py`](release.py) launches the backend and frontend for Notoli and MacroMapper. FullStackTemplate supplies an example configuration for adopters. Each app owns its reviewed Compose file, environment and readiness rules. Infrastructure owns this launcher, the bundle builder, the common tests, and the generated deployment workflow.
+[`release.py`](release.py) launches the backend and frontend for Notoli, MacroMapper and Mera Mera no Mi Chest. FullStackTemplate supplies an example configuration for adopters. Each app owns its reviewed Compose file, environment and readiness rules. Infrastructure owns this launcher, the bundle builder, the common tests, and the generated deployment workflow.
 
 <a id="host-inputs"></a>
 
@@ -16,17 +16,17 @@ The deployment identity owns the app root and its `incoming/` directory (0700) a
 
 ## 🚀 Launch
 
-1. The app workflow verifies shared files against Infrastructure's `main`, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt. Before launch, the workflow gives the extracted `workers/` directory the same owner and group as the reserved release directory.
+1. The app workflow verifies shared files against Infrastructure's `main`, builds the two images and uploads a checksummed bundle to `$DEPLOY_PATH/incoming/$RELEASE_ID`. Only the deploying identity may read the environment file. The release ID identifies the source commit and GitHub run attempt.
 2. The launcher acquires a shared host maintenance lock and the app’s exclusive deployment lock. It checks the bundle, existing database, trusted gateway and external route networks before pulling the exact image digests.
-3. It prepares the enabled host worker, stops any previous worker, and stops this app’s frontend and backend. It verifies the SQLite backup and saves the existing containers before migrating.
+3. It stops this app’s frontend and backend. It verifies the SQLite backup and saves the existing containers before migrating.
 4. The new backend image runs `manage.py check --deploy` and `migrate --noinput`. Compose then starts both services and the launcher checks their port bindings, networks, direct backend response and public routes.
-5. Once the web readiness checks pass, the launcher starts the enabled feedback worker and verifies its systemd state. A startup or readiness failure disarms the worker and stops the app services. The shared gateway and other apps keep serving. The next launch requires a new attempt. The production containers use `restart: unless-stopped` so a daemon restart respects that stop.
+5. A startup or readiness failure stops the app services. The shared gateway and other apps keep serving. The next launch requires a new attempt. The production containers use `restart: unless-stopped` so a daemon restart respects that stop.
 
 <a id="github-deployment-records"></a>
 
 ### GitHub Deployment records
 
-To enable reporting, set `workflow.deployment_records` in `app.json` and keep the app's caller at `.github/workflows/ci-record-deployment.yml`. FullStackTemplate includes the caller for new apps. Each app defines its triggers and calls [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml). The workflow runs [the reporter](../.github/scripts/record-deployment.js) from the same Infrastructure revision and writes Deployment records with the calling app's token. The recorded app and image names come from `app.json` at the deployed or restored revision.
+To enable reporting, set `workflow.deployment_records` in `app.json` and keep the app's caller at `.github/workflows/ci-record-deployment.yml`. FullStackTemplate includes the caller for new apps. Each app defines its triggers and calls [Infrastructure's reusable workflow](../.github/workflows/ci-record-deployment.yml). The workflow runs [the reporter](../.github/actions/record-deployment/action.yml) from the same Infrastructure revision and writes Deployment records with the calling app's token. The recorded app and image names come from `app.json` at the deployed or restored revision.
 
 After an owner-authorized `env-prod` deployment attempt completes, the app's **Record production deployment** workflow on `main` writes its result under **Deployments → production**. The record links the exact Actions run attempt and includes the SHA and both digest-pinned image references when the build produced them. The run also carries a `release-images-<attempt>` artifact containing only the image and revision metadata from `release.json`.
 
@@ -40,15 +40,19 @@ For each app and the gateway, check **Deployments → production** for one **Act
 
 If reporting stops partway through, rerun **Record production deployment** for that event. If GitHub cannot establish the order of two successes, the reporter leaves both intact. Check their Actions attempts and verify the running images before correcting the records.
 
-### Host feedback worker
+### SQLite and public feedback
 
-For apps with `database.directory` configured, the first release backs up the existing `db.sqlite3`, then moves it to `$DEPLOY_PATH/sqlite/db.sqlite3`. Both the container and the host use this directory, including SQLite’s WAL and rollback journals. An existing database at both locations requires operator reconciliation before release.
+For apps with `database.directory` configured, the first release backs up the existing `db.sqlite3`, then moves it to `$DEPLOY_PATH/sqlite/db.sqlite3`. The directory bind keeps SQLite’s WAL and rollback journals beside the database. An existing database at both locations requires operator reconciliation before release.
 
-The shared workflow supplies the feedback settings for application callers. Keep app-specific workflow inputs in `workflow.extra_env`. Public posting and background triage are independent. Either one needs `CLERK_KENT_APP_ID` and the multiline `CLERK_KENT_PRIVATE_KEY` secret. Triage also needs `CLERK_KENT_OPENAI_API_KEY`. Only the bundle step receives the signing key. The Python builder encodes it as a single JSON string in the private backend environment and sends only the release ID to the workflow output. The launcher rejects missing credentials before it stops any service.
+The shared workflow supplies the feedback settings for application callers. Keep app-specific workflow inputs in `workflow.extra_env`. Public posting uses `CLERK_KENT_APP_ID` and the multiline `CLERK_KENT_PRIVATE_KEY` secret. Agent Hub performs AI triage separately. Only the bundle step receives the signing key. The Python builder encodes it as a single JSON string in the private backend environment and sends only the release ID to the workflow output. The launcher rejects missing credentials before it stops any service.
 
-Before setting `FEEDBACK_TRIAGE_ENABLED=1`, provision a systemd user manager for the deployment identity and enable lingering with `loginctl enable-linger DEPLOY_USER`. The deploy identity needs read/write access to the database. During preparation, the launcher uses the reviewed image’s backend source, uv binary and lockfile to create a host virtual environment. Provide compatible Linux, Python 3.12 or access to its uv download, and access to the locked packages or a populated uv cache. A failed preparation leaves the current services running.
+### Retire the feedback service
 
-The user service is named `jude-<app>-feedback.service`. Check it as the deployment identity with `systemctl --user status jude-<app>-feedback.service`. It uses a private settings file and the active release’s Python. Keep the release directory targeted by `$DEPLOY_PATH/feedback-worker` while the unit is armed. The launcher disarms the service before backup so a host reboot during migration cannot start the old worker. Disabling triage in the next release also stops it.
+For a host previously running the feedback queue, complete this once per app before deploying the first release without a worker. New installations need no service.
+
+1. Record unfinished issue numbers for [targeted triage](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#recovery-and-integrations). Preserve a private backup. The migration deletes the old public receipt and task tables.
+2. As the deployment user, verify `jude-<app>-feedback.service` belongs to this app root. Disarm it by removing only `$DEPLOY_PATH/feedback-worker.enabled`. Run `systemctl --user disable --now jude-<app>-feedback.service` with the app slug and verify it is inactive.
+3. Remove the verified `$DEPLOY_PATH/feedback-worker` symlink and the app’s retired unit file, then run `systemctl --user daemon-reload`. Keep previous release directories private under the backup policy. The launcher blocks migration if the marker or symlink remains.
 
 <a id="pre-migration-backup"></a>
 
@@ -66,7 +70,7 @@ For an existing single-file bind, a stopped writer can still hold committed data
 
 Keep these files private. Both the archives and the inventory can contain application credentials. Allow disk space for the database and both containers for each retained attempt. Include these directories in the host's backup retention policy and keep the last working set while a failed release is investigated.
 
-For a manual restore, disarm the worker by removing `$DEPLOY_PATH/feedback-worker.enabled`, stop its user service, and stop the app containers before touching SQLite. The saved container inventory identifies the database mount used by the previous release. A directory-based restore uses `sqlite/db.sqlite3`. A rollback across the initial conversion uses the previous single-file mount. Keep the failed database and its journals together in a separate private location, and verify the recovered database and web app before reactivating a worker for that version.
+For a manual restore, stop the app containers before touching SQLite. The saved container inventory identifies the database mount used by the previous release. A directory-based restore uses `sqlite/db.sqlite3`. A rollback across the initial conversion uses the previous single-file mount. Keep the failed database and its journals together in a separate private location, and verify the recovered database and web app.
 
 For a manual recovery rehearsal, copy the database into a private test directory and use `docker image load --input backend.tar` and `docker image load --input frontend.tar` for the available archives. Their local tags are `<app>-backup-backend:<attempt>` and `<app>-backup-frontend:<attempt>`. Use the saved runtime settings with isolated networks and the copied database. A production restore is a separate operator action. Preserve the failed database and journals and account for writes accepted since the snapshot before replacing live data. The app can receive traffic while readiness runs.
 
