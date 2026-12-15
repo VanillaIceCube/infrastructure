@@ -32,7 +32,7 @@ The [application validator](../.github/scripts/validate-repository.js) reads the
 
 ### Migration and rollback
 
-The four external `triage-project.yml` callers use `VanillaIceCube/infrastructure/.github/workflows/triage-project.yml@main` and pass `JUDEVERSE_PROJECT_TOKEN`. This workflow also handles Infrastructure’s own issue events. It checks out its resolved Infrastructure commit and runs the local `judeverse-project` action.
+Agent Hub, FullStackTemplate, MacroMapper, Mera and Notoli call [Triage Project](../.github/workflows/triage-project.yml) at `@main`. It uses `JUDEVERSE_PROJECT_TOKEN` to add issues to the board, including Infrastructure’s own issues. Callers can pass `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_OPENAI_API_KEY` during migration. The board job uses neither. Publish Agent Hub’s reusable issue workflow before connecting triage.
 
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
 

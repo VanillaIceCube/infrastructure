@@ -322,10 +322,10 @@ function layoutProblem(file, testOwners, testDirectories) {
     return "keep action.yml and its implementation together in the action directory";
   }
   if (group === tests && !fixture) {
-    if (workflowIntegrationTests.includes(file.slice(tests.length + 1))) return;
     if (!testDirectories.includes(parent)) return "put automation suites directly in " + testDirectories.join(" or ");
+    if (workflowIntegrationTests.includes(file.slice(tests.length + 1))) return;
     if (!name.endsWith(".test.js") || !kebab.test(name.slice(0, -8))) return "use <implementation-name>.test.js";
-    if (!testOwners.has(name.slice(0, -8))) return "name the test after its script, action implementation or workflow";
+    if (!testOwners.has(file)) return "name the test after its script, action implementation or workflow";
   }
   if (fixture && !kebab.test(path.posix.parse(name).name)) {
     return "use a lowercase, hyphen-separated fixture name";
@@ -397,13 +397,20 @@ function missingWorkflowScripts(document, files) {
 
 function audit(root = process.cwd()) {
   const files = repositoryFiles(root);
-  const grouped = [tests + "/unit", tests + "/integration"];
-  // Older published consumers still discover their suites directly in .github/tests.
-  const testDirectories = grouped.some(dir => fs.existsSync(path.join(root, dir))) ? grouped : [tests];
+  // Agent Hub moves to source groups before Infrastructure moves its own suites.
+  const bySource = [tests + "/scripts", tests + "/actions", tests + "/workflows"];
+  const byLevel = [tests + "/unit", tests + "/integration"];
+  const directories = new Set([...files].map(file => path.posix.dirname(file)));
+  const groupBySource = bySource.some(dir => directories.has(dir));
+  let testDirectories = [tests];
+  if (groupBySource) testDirectories = bySource;
+  else if (byLevel.some(dir => directories.has(dir))) testDirectories = byLevel;
   const testOwners = new Set();
   for (const file of files) {
     if (/^\.github\/(?:scripts\/[^/]+\.js|actions\/[^/]+\/[^/]+\.js|workflows\/[^/]+\.yml)$/.test(file)) {
-      testOwners.add(path.posix.parse(file).name);
+      const group = file.split("/")[1];
+      const groups = groupBySource ? [tests + "/" + group] : testDirectories;
+      for (const dir of groups) testOwners.add(dir + "/" + path.posix.parse(file).name + ".test.js");
     }
   }
   const callers = new Map();
