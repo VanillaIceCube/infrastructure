@@ -229,6 +229,7 @@ jobs:
         if: >-
           always() && (steps.ingress-report.outputs.status == 'failure' ||
           steps.release-report.outputs.status == 'failure' ||
+          steps.automation-report.outputs.status == 'failure' ||
           steps.automation-report.outcome != 'success' ||
           (steps.filter.outputs.automation == 'true' && steps.automation.outcome != 'success'))
         run: exit 1

@@ -59,3 +59,11 @@ test("scope detection rejects failures and incomplete results", (t) => {
     }
   }
 });
+
+test("the validation gate fails when any suite reports failure", () => {
+  const gate = workflow.jobs.validate.steps.find(step => step.name === "Require every applicable validation suite");
+  assert.equal(gate.run, "exit 1");
+  for (const suite of ["ingress", "release", "automation"]) {
+    assert.ok(gate.if.includes(`steps.${suite}-report.outputs.status == 'failure'`), suite);
+  }
+});
