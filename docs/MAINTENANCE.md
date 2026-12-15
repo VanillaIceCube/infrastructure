@@ -6,7 +6,7 @@
 
 ## 🧭 Scope and ownership
 
-Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns AI reviews and alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
+Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns PR reviews, issue classification and security alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
 
 Follow FullStackTemplate’s rollout policy for shared changes. Record adoption or an owner-approved deferral for each affected repo before closing the parent ticket. Gateway and host changes also require Infrastructure’s own review and authorization. [Shared ownership and rollout](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#scope-and-ownership) · [Main-first releases](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#main-first-releases)
 
@@ -32,7 +32,7 @@ The [application validator](../.github/scripts/validate-repository.js) reads the
 
 ### Migration and rollback
 
-The four external `triage-project.yml` callers use `VanillaIceCube/infrastructure/.github/workflows/triage-project.yml@main` and pass `JUDEVERSE_PROJECT_TOKEN`. This workflow also handles Infrastructure’s own issue events. It checks out its resolved Infrastructure commit and runs the local `judeverse-project` action.
+Agent Hub, FullStackTemplate, MacroMapper, Mera and Notoli call [Triage Project](../.github/workflows/triage-project.yml) at `@main`. Infrastructure also runs it for its own issues. Each caller passes `JUDEVERSE_PROJECT_TOKEN` for [board membership](../.github/actions/judeverse-project/action.yml) and its own `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_OPENAI_API_KEY` secrets for [issue intake](SETUP.md#judeverse-project-intake).
 
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
 

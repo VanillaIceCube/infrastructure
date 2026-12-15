@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file.
 - Apps keep workflow tests directly in `.github/tests/`. Infrastructure and Agent Hub group tests by script, action and workflow. CI checks for missing or misplaced tests and runs each app’s tests alongside shared checks.
 - The [gateway tests](gateway/README.md#checks) now separate transport checks, Docker integration tests and fixtures under `gateway/tests/`.
 - [Contributor guidance](AGENTS.md#simplify-the-change) now calls for updating callers together and letting outdated callers fail clearly.
+- The [workflow guide](docs/WORKFLOWS.md#new-github-issues) explains when Clerk Kent runs and how to finish triage on an existing issue.
 
 ## 2026-12-13
 

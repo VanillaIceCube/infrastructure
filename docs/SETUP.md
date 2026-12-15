@@ -50,7 +50,7 @@ To verify intake after rollout, open an issue in each repository and locate its 
 
 Clerk Kent recognizes its own generated parents. Its workflow asks Infrastructure’s project helper to verify the native Backlog status and project lane using the project token. Reruns preserve an existing lane and report a mismatch. The model step stays off for generated parents and RoboCop reports.
 
-For new issues, the workflow calls [Agent Hub’s reusable Clerk Kent workflow](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#github-issue-intake). Each source repository supplies its own Clerk Kent key in its reviewer project. Reopened issues, RoboCop reports and generated parents only get project intake. For a missed event, run **Triage Project** on `main` in the source repository with the issue number.
+For new issues and manual runs, the workflow calls [Agent Hub’s Clerk Kent workflow](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#github-issue-intake). In each source repository, set `CLERK_KENT_APP_ID` and `OPENAI_REVIEWERS_PROJECT_ID` as Actions variables. Store `CLERK_KENT_PRIVATE_KEY` and a dedicated `CLERK_KENT_OPENAI_API_KEY` from that reviewer project as Actions secrets. [Triggers and recovery](WORKFLOWS.md#new-github-issues)
 
 ### CI and release settings
 
