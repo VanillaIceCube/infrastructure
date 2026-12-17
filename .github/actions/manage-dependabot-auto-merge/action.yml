@@ -54,7 +54,8 @@ runs:
         ROBOCOP_REVIEWER_LOGIN: ${{ inputs.robocop_reviewer_login }}
       with:
         script: |
-          await require(process.env.ACTION_DIRECTORY + '/manage-dependabot-auto-merge.js').checkAndEnable({ github, context, core });
+          return await require(process.env.ACTION_DIRECTORY + '/manage-dependabot-auto-merge.js').checkAndEnable({ github, context, core });
+        result-encoding: string
 
     - name: Complete the per-head policy check
       if: always() && steps.pr.outputs.policy_id != ''
@@ -69,3 +70,13 @@ runs:
       with:
         script: |
           await require(process.env.ACTION_DIRECTORY + '/manage-dependabot-auto-merge.js').finishPolicy({ github, context });
+
+    - name: Clean up the merged Dependabot branch
+      if: steps.enable.outputs.result == 'enabled' || steps.enable.outputs.result == 'already-enabled'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_DIRECTORY: ${{ github.action_path }}
+        PR_NUMBER: ${{ steps.pr.outputs.number }}
+      with:
+        script: |
+          await require(process.env.ACTION_DIRECTORY + '/manage-dependabot-auto-merge.js').cleanMergedBranch({ github, context, core }, Number(process.env.PR_NUMBER));

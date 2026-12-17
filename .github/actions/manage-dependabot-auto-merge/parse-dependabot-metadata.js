@@ -15,22 +15,22 @@ function parseMetadata(message) {
     const updateType = dependency["update-type"];
     const unclassified = !Object.hasOwn(dependency, "update-type");
     const version = dependency["dependency-version"];
-    // The gateway image is pinned by digest. Confirm the exact Compose edit before allowing manual merge.
+    // The policy compares this digest with the exact Compose edit.
     if (unclassified && dependencyName === "nginx" && dependency["dependency-type"] === "direct:production"
         && typeof version === "string" && /^[a-f0-9]{64}$/.test(version)) {
-      return { dependencyName, updateType: null, gatewayDigest: version };
+      return { dependencyName, gatewayDigest: version };
     }
-    // SHA-only Actions updates require a manual merge. A hash has no semver classification.
+    // Actions pinned to a commit can omit the SemVer classification.
     const shaOnly = unclassified
       && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_./-]+)?$/.test(dependencyName)
-      && /^[a-f0-9]{40}$/.test(version);
+      && typeof version === "string" && /^[a-f0-9]{40}$/.test(version);
     // An indirect npm update can report the new version without classifying the change.
     const indirectLockfile = unclassified && dependency["dependency-type"] === "indirect"
       && typeof version === "string" && /^\d+\.\d+\.\d+$/.test(version);
     if (!shaOnly && !indirectLockfile && !["version-update:semver-patch", "version-update:semver-minor", "version-update:semver-major"].includes(updateType)) {
       throw new Error("Dependabot update metadata is missing or invalid");
     }
-    return { dependencyName, updateType: updateType ?? null, shaOnly, indirectLockfile };
+    return { dependencyName, shaOnly, indirectLockfile };
   });
 }
 

@@ -11,6 +11,7 @@ const {
   startPolicy,
   checkAndEnable,
   finishPolicy,
+  cleanMergedBranch,
   independentChecks,
   policyContext,
   defaultReviewerLogins,
@@ -23,8 +24,8 @@ test("policy checks the grants before enabling auto-merge and always concludes i
   const folder = path.resolve(__dirname, "../../actions/manage-dependabot-auto-merge");
   const manifest = fs.readFileSync(path.join(folder, "action.yml"), "utf8");
   const steps = YAML.parse(manifest).runs.steps;
-  const [start, install, grants, enable, finish] = steps;
-  assert.equal(steps.length, 5);
+  const [start, install, grants, enable, finish, cleanup] = steps;
+  assert.equal(steps.length, 6);
   assert.equal(start.id, "pr");
   assert.equal(install.if, "steps.pr.outputs.policy_id != ''");
   assert.equal(grants.if, install.if);
@@ -37,7 +38,11 @@ test("policy checks the grants before enabling auto-merge and always concludes i
   assert.equal(finish.env.GRANTS_RESULT, "${{ steps.grants.outcome }}");
   assert.equal(finish.env.ELIGIBLE, "${{ steps.pr.outputs.eligible }}");
   assert.equal(finish.env.ENABLE_RESULT, "${{ steps.enable.outcome }}");
-  for (const [step, method] of [[start, "startPolicy"], [enable, "checkAndEnable"], [finish, "finishPolicy"]]) {
+  assert.equal(enable.with["result-encoding"], "string");
+  assert.match(enable.with.script, /^return await /);
+  assert.equal(cleanup.if, "steps.enable.outputs.result == 'enabled' || steps.enable.outputs.result == 'already-enabled'");
+  assert.equal(cleanup.env.PR_NUMBER, "${{ steps.pr.outputs.number }}");
+  for (const [step, method] of [[start, "startPolicy"], [enable, "checkAndEnable"], [finish, "finishPolicy"], [cleanup, "cleanMergedBranch"]]) {
     assert.match(step.uses, /^actions\/github-script@[a-f0-9]{40}$/);
     assert.equal(step.env.ACTION_DIRECTORY, "${{ github.action_path }}");
     assert.ok(step.with.script.includes("'/manage-dependabot-auto-merge.js')." + method + "("));
@@ -106,6 +111,92 @@ function harness() {
   h.resolve = () => resolveRun(h);
   return h;
 }
+
+function mergedBranch() {
+  const h = harness();
+  const branch = "dependabot/npm_and_yarn/frontend/jsdom-31.2.0";
+  h.context.payload.workflow_run.head_branch = h.pr.head.ref = branch;
+  Object.assign(h.pr.base.repo, { default_branch: "main", node_id: "repo-id" });
+  Object.assign(h.pr, { merged: true, state: "closed", merged_by: { login: "github-actions[bot]" }, auto_merge: {} });
+  h.tip = { name: branch, protected: false, commit: { sha: h.pr.head.sha } };
+  h.github.rest.repos.getBranch = async request => {
+    assert.deepEqual(request, { ...h.context.repo, branch });
+    if (!h.tip) throw Object.assign(new Error("missing"), { status: 404 });
+    return { data: h.tip };
+  };
+  h.github.rest.pulls.list = () => {};
+  h.github.paginate = async (method, params) => {
+    assert.equal(method, h.github.rest.pulls.list);
+    assert.deepEqual(params, { ...h.context.repo, state: "open", per_page: 100 });
+    return h.open || [];
+  };
+  h.clean = () => cleanMergedBranch(h, h.pr.number);
+  return h;
+}
+
+test("after a delayed auto-merge, delete only if the server still sees the reviewed tip", async () => {
+  const h = mergedBranch();
+  let elapsed = 0;
+  h.sleep = async ms => {
+    elapsed += ms;
+    h.pr.merged = elapsed >= 30000;
+    h.pr.state = h.pr.merged ? "closed" : "open";
+  };
+  h.open = [{ head: { ref: "dependabot/docker/other" }, base: { ref: "main" } }];
+  await h.clean();
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].query, /updateRefs\(input: \$input\)/);
+  assert.deepEqual(h.calls[0].variables.input, { repositoryId: "repo-id", refUpdates: [
+    { name: "refs/heads/" + h.pr.head.ref, beforeOid: h.expected.headSha, afterOid: "0".repeat(40) },
+  ] });
+});
+
+test("cleanup leaves unrelated, active, changed, protected and already deleted branches alone", async () => {
+  for (const change of [
+    h => { h.pr.user.login = "human"; }, h => { h.pr.head.repo.full_name = "fork/repo"; },
+    h => { h.pr.base.ref = "env-prod"; }, h => { h.pr.head.sha = "other"; },
+    h => { h.pr.merged_by.login = "owner"; }, h => { h.pr.merged = false; },
+    h => { h.pr.base.repo.default_branch = h.pr.head.ref; },
+    h => { h.pr.head.ref = "dependabot/other"; },
+    ...["main", "release/v1", "env-prod"].map(name => h => {
+      h.tip.name = h.context.payload.workflow_run.head_branch = h.pr.head.ref = name;
+    }),
+    h => { h.tip = null; }, h => { h.tip.protected = true; }, h => { h.tip.commit.sha = "changed"; },
+    h => { h.open = [{ head: h.pr.head, base: h.pr.base }]; },
+    h => { h.open = [{ head: { ref: "feature" }, base: h.pr.head }]; },
+  ]) {
+    const h = mergedBranch();
+    change(h);
+    await h.clean();
+    assert.equal(h.calls.length, 0, change.toString());
+  }
+});
+
+test("pending auto-merge times out visibly without deleting a branch", async () => {
+  const h = mergedBranch();
+  Object.assign(h.pr, { merged: false, state: "open" });
+  let elapsed = 0;
+  h.sleep = async ms => { elapsed += ms; };
+  let warning;
+  h.core.warning = message => { warning = message; };
+  await h.clean();
+  assert.match(warning, /still pending/);
+  assert.equal(elapsed, 60000);
+  assert.equal(h.calls.length, 0);
+});
+
+test("concurrent deletion or movement is harmless, but other API failures surface", async () => {
+  for (const tip of [null, { commit: { sha: "new" } }]) {
+    const h = mergedBranch();
+    h.github.graphql = async () => { h.tip = tip; throw new Error("ref changed"); };
+    await h.clean();
+  }
+  const h = mergedBranch();
+  h.github.graphql = async () => { throw new Error("update denied"); };
+  await assert.rejects(h.clean(), /update denied/);
+  h.github.rest.repos.getBranch = async () => { throw new Error("lookup failed"); };
+  await assert.rejects(h.clean(), /lookup failed/);
+});
 
 test("enables only native auto-merge with an atomic expected head; repeats are idempotent", async () => {
   const h = harness();
@@ -219,12 +310,22 @@ test("the original check passes only after grants and every applicable policy st
   }
 });
 
-test("missing metadata fails; ineligible updates skip without mutation", async () => {
-  const h = harness(); h.metadata = {};
-  await assert.rejects(h.enable(), /metadata is missing/);
-  h.metadata.updateType = "version-update:semver-major";
-  assert.equal(await h.enable(), "ineligible");
-  assert.equal(h.calls.length, 0);
+test("patch, minor and major updates request native auto-merge for the reviewed head", async () => {
+  for (const version of ["patch", "minor", "major"]) {
+    const h = harness();
+    h.metadata.updateType = "version-update:semver-" + version;
+    assert.equal(await h.enable(), "enabled");
+    assert.equal(h.calls[0].variables.head, h.pr.head.sha);
+  }
+});
+
+test("missing or unknown update classifications require a supported signed alternative", async () => {
+  for (const updateType of [undefined, "version-update:unknown"]) {
+    const h = harness();
+    h.metadata.updateType = updateType;
+    await assert.rejects(h.enable(), /metadata is missing or invalid/);
+    assert.equal(h.calls.length, 0);
+  }
 });
 
 test("failed, missing, pending, cancelled and skipped reviewers cannot enable auto-merge", async () => {
@@ -330,6 +431,16 @@ test("unstable, conflicting, unknown and changed heads cannot merge", async () =
 });
 
 test("mutation races are idempotent only when the same head is already enabled", async () => {
+  const pending = gatewayUpdate();
+  const getPull = pending.github.rest.pulls.get;
+  pending.github.rest.pulls.get = async () => {
+    const result = await getPull();
+    pending.pr.auto_merge = { merge_method: "merge" };
+    return result;
+  };
+  assert.equal(await pending.enable(), "already-enabled");
+  assert.equal(pending.calls.length, 0);
+
   const h = harness();
   h.github.graphql = async () => { h.pr.auto_merge = {}; throw new Error("concurrent event"); };
   assert.equal(await h.enable(), "already-enabled");
@@ -379,13 +490,17 @@ test("follow-up validates authoritative CI identity, result and head, independen
   assert.equal((await fork.resolve()).head.repo.full_name, "fork/app");
 });
 
-test("every group member needs explicit patch/minor metadata", async () => {
+test("a mixed group can include a major update but every member needs valid metadata and alert checks", async () => {
   const h = harness();
   h.dependencies = [{ "dependency-name": "one", "update-type": "version-update:semver-patch" }, { "dependency-name": "two", "update-type": "version-update:semver-major" }];
-  assert.equal(await h.enable(), "ineligible");
-  assert.equal(h.calls.length, 0);
-  h.dependencies[1]["update-type"] = undefined;
+  h.alerts = [{ state: "open", dependency: { package: { name: "two" } }, security_advisory: { cvss: { score: 8 } } }];
+  await assert.rejects(h.enable(), /CVSS/);
+  h.alerts = [];
+  delete h.dependencies[1]["update-type"];
   await assert.rejects(h.enable(), /metadata is missing/);
+  assert.equal(h.calls.length, 0);
+  h.dependencies[1]["update-type"] = "version-update:semver-major";
+  assert.equal(await h.enable(), "enabled");
 });
 
 test("signed metadata is bound to the only PR commit and exact current head", async () => {
@@ -498,12 +613,15 @@ test("the policy checks the job contexts emitted by every Required CI dependency
   assert.deepEqual([...independentChecks].sort(), contexts.sort());
 });
 
-test("SHA-only signed Action metadata takes a reviewed manual path without semver guessing", async () => {
+test("a signed SHA-only Action update can auto-merge only in an approved Actions diff", async () => {
   const h = harness();
   h.dependencies = [{ "dependency-name": "dorny/paths-filter", "dependency-version": "f3360c560367c9daf72b88c0e6164162034c5721", "dependency-type": "direct:production" }];
   h.files = [{ filename: ".github/workflows/gate-test.yml" }];
-  assert.equal(await h.enable(), "ineligible");
-  assert.equal(h.calls.length, 0);
+  const sha = h.dependencies[0]["dependency-version"];
+  h.dependencies[0]["dependency-version"] = [sha];
+  await assert.rejects(h.enable(), /metadata is missing or invalid/);
+  h.dependencies[0]["dependency-version"] = sha;
+  assert.equal(await h.enable(), "enabled");
   h.reviews.pop();
   await assert.rejects(h.enable(), /approval/);
   h.reviews = harness().reviews;
@@ -514,12 +632,11 @@ test("SHA-only signed Action metadata takes a reviewed manual path without semve
   await assert.rejects(h.enable(), /metadata is missing/);
 });
 
-test("signed indirect npm updates without an update type require a reviewed lockfile-only change and manual merge", async () => {
+test("a signed indirect npm update can auto-merge only in an approved lockfile-only diff", async () => {
   const h = harness();
   h.dependencies = [{ "dependency-name": "cross-spawn", "dependency-type": "indirect", "dependency-version": "7.1.2" }];
   h.files = [{ filename: "frontend/package-lock.json" }];
-  assert.equal(await h.enable(), "ineligible");
-  assert.deepEqual(h.calls, []);
+  assert.equal(await h.enable(), "enabled");
   h.reviews.pop();
   await assert.rejects(h.enable(), /Missing current-head approval/);
   h.reviews = harness().reviews;
@@ -547,25 +664,25 @@ function gatewayUpdate() {
   return h;
 }
 
-test("a signed gateway digest change needs passing checks, current approvals and a manual merge", async () => {
+test("a signed gateway digest auto-merges only after passing checks and current approvals", async () => {
   const h = gatewayUpdate();
-  assert.equal(await h.enable(), "ineligible");
-  assert.deepEqual(h.calls, []);
-  // Auto-merge can be enabled while the policy is waiting for the checks.
-  const getPull = h.github.rest.pulls.get;
-  h.github.rest.pulls.get = async () => {
-    const result = await getPull();
-    h.pr.auto_merge = { merge_method: "merge" };
-    return result;
-  };
-  assert.equal(await h.enable(), "ineligible");
-  assert.equal(h.calls.length, 1);
-  assert.match(h.calls[0].query, /disablePullRequestAutoMerge/);
+  h.reviews[0].state = "COMMENTED";
+  await assert.rejects(h.enable(), /Missing current-head approval/);
+  h.reviews[0].state = "APPROVED";
   h.reviews[0].commit_id = "b".repeat(40);
   await assert.rejects(h.enable(), /Missing current-head approval/);
-  h.checks.find(check => check.name === "Tests / validate").conclusion = "failure";
+  h.reviews[0].commit_id = h.pr.head.sha;
+  const check = h.checks.find(check => check.name === "Tests / validate");
+  check.conclusion = "failure";
   await assert.rejects(h.enable(), /Required check is not passing/);
-  assert.equal(h.calls.length, 1);
+  check.conclusion = "success";
+  h.alerts = [{ state: "open", dependency: { package: { name: "nginx" } } }];
+  await assert.rejects(h.enable(), /CVSS/);
+  assert.deepEqual(h.calls, []);
+  h.alerts = [];
+  assert.equal(await h.enable(), "enabled");
+  assert.match(h.calls[0].query, /enablePullRequestAutoMerge/);
+  assert.equal(h.calls[0].variables.head, h.pr.head.sha);
 });
 
 test("gateway digest metadata must match the only change to the pinned Compose image", async () => {
@@ -669,8 +786,16 @@ test("application policy requires each native reviewer check and honors the matc
   await assert.rejects(enableAutoMerge(badSecretScan), /Secret scan \/ Gitleaks/);
   const imageBuild = appHarness();
   imageBuild.files = [{ filename: "frontend/package-lock.json" }];
+  imageBuild.dependencies = [{ "dependency-name": "semver", "dependency-type": "indirect", "dependency-version": "6.3.2" }];
   await assert.rejects(enableAutoMerge(imageBuild), /Tests \/ Development image builds/);
   imageBuild.checks.find(check => check.name === "Tests / Development image builds").conclusion = "success";
+  const malware = imageBuild.checks.find(check => check.name === "Malware / Malware");
+  malware.status = "in_progress";
+  malware.conclusion = null;
+  await assert.rejects(enableAutoMerge(imageBuild), /Malware \/ Malware/);
+  assert.equal(imageBuild.calls.length, 0);
+  malware.status = "completed";
+  malware.conclusion = "success";
   assert.equal(await enableAutoMerge(imageBuild), "enabled");
   for (const filename of ["backend/uv.lock", ".github/workflows/ci-orchestrator.yml"]) {
     const changed = appHarness();
