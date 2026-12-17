@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Dependabot can now auto-merge major updates, mixed groups and supported updates without a version classification once the same checks and three approvals pass.
 - The malware gate now checks out the Infrastructure workflow commit in one step. It still reads the caller’s lockfiles from a separate bare Git repository.
 
 ## 2026-12-14

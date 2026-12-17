@@ -280,15 +280,9 @@ async function enableAutoMerge({ github, context, core, policyCheckId, expected,
   }
   const reviews = await github.paginate(github.rest.pulls.listReviews, { ...request, per_page: 100 });
   verifyReviews(reviews, pr.head.sha, reviewerLogins);
-  if (!dependencies.every((dependency) => typeof dependency.dependencyName === "string" &&
-      ["version-update:semver-patch", "version-update:semver-minor"].includes(dependency.updateType))) {
-    if (currentHead.auto_merge) await github.graphql('mutation($id: ID!) { disablePullRequestAutoMerge(input: {pullRequestId: $id}) { pullRequest { number } } }', { id: pr.node_id });
-    core.info("Update requires manual merge under the dependency policy.");
-    return "ineligible";
-  }
   const alerts = await github.paginate(github.rest.dependabot.listAlertsForRepo, { owner, repo, state: "open", per_page: 100 });
   verifyAlerts(dependencies, alerts);
-  if (pr.auto_merge) {
+  if (currentHead.auto_merge) {
     core.info("Auto-merge is already enabled for this reviewed head.");
     return "already-enabled";
   }

@@ -75,15 +75,17 @@ Give each CodeQL analyzer a literal job name. GitHub can report the unevaluated 
 
 The policy uses the changed paths returned by GitHub. An empty list selects no file-specific checks. Fetch errors propagate, and the policy still requires the independent gates and current-head reviewer approvals.
 
-The follow-up resolves the successful CI run to its open PR into `main`. It reads the reviewed policy, the proposed commit as data, the required status checks and the three reviewers’ current-head approvals. Every repo must require `Required CI` from GitHub Actions. App Dependabot auto-merge may pause between the app workflow changes and the Infrastructure policy update. Signed patch/minor metadata can qualify for native auto-merge with `expectedHeadOid`. Major updates and SHA-only Action changes without a verified update type need owner review. An open alert on an updated package blocks automatic eligibility if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion has separate owner authorization. [Repository configuration](SETUP.md)
+The follow-up resolves a successful CI run to its open PR into `main`. Every repo must require `Required CI` from GitHub Actions. The policy checks the signed Dependabot commit, required checks and all three reviewers’ approvals on that head before requesting native auto-merge with `expectedHeadOid`. An open alert on an updated package blocks auto-merge if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion requires separate owner authorization. [Repository configuration](SETUP.md)
 
-Dependabot can omit the update type for an indirect npm dependency. When its signed metadata gives a numeric three-part version and the diff changes only npm lockfiles, the owner can merge after the required checks and all three current-head approvals pass.
+Patch, minor and major updates can qualify individually or in groups. Every member needs valid signed metadata. When Dependabot omits the update type, the policy accepts only these cases under the same checks and approvals.
+
+- An indirect npm dependency has a numeric three-part version and the diff changes only npm lockfiles.
+- A GitHub Action has a full commit SHA and the diff changes only workflow or action YAML files.
+- Infrastructure’s Nginx update identifies a single direct production dependency and supplies the exact SHA-256 digest. The only change allowed is the matching image digest in `compose.yml`.
 
 After the policy check completes, the same action waits up to one minute for an enabled auto-merge. GitHub gets the first chance to delete the branch. If GitHub Actions merges the PR into the default branch `main` and leaves its branch behind, the action checks that the branch belongs to the same repository, starts with `dependabot/`, is unprotected and has no open PR using it as head or base. The deletion requires the reviewed commit to still be the branch tip.
 
 If the wait expires, check the PR timeline and remote branch after the merge. A cleanup error appears in the workflow after the policy decision. The action never sweeps earlier merges.
-
-Infrastructure's gateway uses a digest-only Nginx pin. For a Dependabot change to `compose.yml`, the signed commit must identify Nginx as the sole direct production dependency, omit the update type and supply the exact new SHA-256 digest. The policy verifies that only the image digest changed. After all required checks and three current-head approvals pass, the owner merges manually. Production promotion remains separate.
 
 ### Security-alert configuration contract
 
