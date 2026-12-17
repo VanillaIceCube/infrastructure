@@ -11,6 +11,7 @@ const {
   startPolicy,
   checkAndEnable,
   finishPolicy,
+  cleanMergedBranch,
   independentChecks,
   policyContext,
   defaultReviewerLogins,
@@ -23,8 +24,8 @@ test("policy checks the grants before enabling auto-merge and always concludes i
   const folder = path.resolve(__dirname, "../../actions/manage-dependabot-auto-merge");
   const manifest = fs.readFileSync(path.join(folder, "action.yml"), "utf8");
   const steps = YAML.parse(manifest).runs.steps;
-  const [start, install, grants, enable, finish] = steps;
-  assert.equal(steps.length, 5);
+  const [start, install, grants, enable, finish, cleanup] = steps;
+  assert.equal(steps.length, 6);
   assert.equal(start.id, "pr");
   assert.equal(install.if, "steps.pr.outputs.policy_id != ''");
   assert.equal(grants.if, install.if);
@@ -37,7 +38,11 @@ test("policy checks the grants before enabling auto-merge and always concludes i
   assert.equal(finish.env.GRANTS_RESULT, "${{ steps.grants.outcome }}");
   assert.equal(finish.env.ELIGIBLE, "${{ steps.pr.outputs.eligible }}");
   assert.equal(finish.env.ENABLE_RESULT, "${{ steps.enable.outcome }}");
-  for (const [step, method] of [[start, "startPolicy"], [enable, "checkAndEnable"], [finish, "finishPolicy"]]) {
+  assert.equal(enable.with["result-encoding"], "string");
+  assert.match(enable.with.script, /^return await /);
+  assert.equal(cleanup.if, "steps.enable.outputs.result == 'enabled' || steps.enable.outputs.result == 'already-enabled'");
+  assert.equal(cleanup.env.PR_NUMBER, "${{ steps.pr.outputs.number }}");
+  for (const [step, method] of [[start, "startPolicy"], [enable, "checkAndEnable"], [finish, "finishPolicy"], [cleanup, "cleanMergedBranch"]]) {
     assert.match(step.uses, /^actions\/github-script@[a-f0-9]{40}$/);
     assert.equal(step.env.ACTION_DIRECTORY, "${{ github.action_path }}");
     assert.ok(step.with.script.includes("'/manage-dependabot-auto-merge.js')." + method + "("));
@@ -106,6 +111,92 @@ function harness() {
   h.resolve = () => resolveRun(h);
   return h;
 }
+
+function mergedBranch() {
+  const h = harness();
+  const branch = "dependabot/npm_and_yarn/frontend/jsdom-31.2.0";
+  h.context.payload.workflow_run.head_branch = h.pr.head.ref = branch;
+  Object.assign(h.pr.base.repo, { default_branch: "main", node_id: "repo-id" });
+  Object.assign(h.pr, { merged: true, state: "closed", merged_by: { login: "github-actions[bot]" }, auto_merge: {} });
+  h.tip = { name: branch, protected: false, commit: { sha: h.pr.head.sha } };
+  h.github.rest.repos.getBranch = async request => {
+    assert.deepEqual(request, { ...h.context.repo, branch });
+    if (!h.tip) throw Object.assign(new Error("missing"), { status: 404 });
+    return { data: h.tip };
+  };
+  h.github.rest.pulls.list = () => {};
+  h.github.paginate = async (method, params) => {
+    assert.equal(method, h.github.rest.pulls.list);
+    assert.deepEqual(params, { ...h.context.repo, state: "open", per_page: 100 });
+    return h.open || [];
+  };
+  h.clean = () => cleanMergedBranch(h, h.pr.number);
+  return h;
+}
+
+test("after a delayed auto-merge, delete only if the server still sees the reviewed tip", async () => {
+  const h = mergedBranch();
+  let elapsed = 0;
+  h.sleep = async ms => {
+    elapsed += ms;
+    h.pr.merged = elapsed >= 30000;
+    h.pr.state = h.pr.merged ? "closed" : "open";
+  };
+  h.open = [{ head: { ref: "dependabot/docker/other" }, base: { ref: "main" } }];
+  await h.clean();
+  assert.equal(h.calls.length, 1);
+  assert.match(h.calls[0].query, /updateRefs\(input: \$input\)/);
+  assert.deepEqual(h.calls[0].variables.input, { repositoryId: "repo-id", refUpdates: [
+    { name: "refs/heads/" + h.pr.head.ref, beforeOid: h.expected.headSha, afterOid: "0".repeat(40) },
+  ] });
+});
+
+test("cleanup leaves unrelated, active, changed, protected and already deleted branches alone", async () => {
+  for (const change of [
+    h => { h.pr.user.login = "human"; }, h => { h.pr.head.repo.full_name = "fork/repo"; },
+    h => { h.pr.base.ref = "env-prod"; }, h => { h.pr.head.sha = "other"; },
+    h => { h.pr.merged_by.login = "owner"; }, h => { h.pr.merged = false; },
+    h => { h.pr.base.repo.default_branch = h.pr.head.ref; },
+    h => { h.pr.head.ref = "dependabot/other"; },
+    ...["main", "release/v1", "env-prod"].map(name => h => {
+      h.tip.name = h.context.payload.workflow_run.head_branch = h.pr.head.ref = name;
+    }),
+    h => { h.tip = null; }, h => { h.tip.protected = true; }, h => { h.tip.commit.sha = "changed"; },
+    h => { h.open = [{ head: h.pr.head, base: h.pr.base }]; },
+    h => { h.open = [{ head: { ref: "feature" }, base: h.pr.head }]; },
+  ]) {
+    const h = mergedBranch();
+    change(h);
+    await h.clean();
+    assert.equal(h.calls.length, 0, change.toString());
+  }
+});
+
+test("pending auto-merge times out visibly without deleting a branch", async () => {
+  const h = mergedBranch();
+  Object.assign(h.pr, { merged: false, state: "open" });
+  let elapsed = 0;
+  h.sleep = async ms => { elapsed += ms; };
+  let warning;
+  h.core.warning = message => { warning = message; };
+  await h.clean();
+  assert.match(warning, /still pending/);
+  assert.equal(elapsed, 60000);
+  assert.equal(h.calls.length, 0);
+});
+
+test("concurrent deletion or movement is harmless, but other API failures surface", async () => {
+  for (const tip of [null, { commit: { sha: "new" } }]) {
+    const h = mergedBranch();
+    h.github.graphql = async () => { h.tip = tip; throw new Error("ref changed"); };
+    await h.clean();
+  }
+  const h = mergedBranch();
+  h.github.graphql = async () => { throw new Error("update denied"); };
+  await assert.rejects(h.clean(), /update denied/);
+  h.github.rest.repos.getBranch = async () => { throw new Error("lookup failed"); };
+  await assert.rejects(h.clean(), /lookup failed/);
+});
 
 test("enables only native auto-merge with an atomic expected head; repeats are idempotent", async () => {
   const h = harness();

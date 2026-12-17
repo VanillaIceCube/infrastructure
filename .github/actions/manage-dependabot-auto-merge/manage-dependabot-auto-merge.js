@@ -3,6 +3,7 @@
 const { treeLanguages } = require("../../scripts/set-codeql-scope");
 const requiredChecks = require("../../config/required-checks.json");
 const { spawnSync } = require("node:child_process");
+const { setTimeout: delay } = require("node:timers/promises");
 const path = require("node:path");
 const policyContext = "Dependabot Policy";
 
@@ -208,7 +209,7 @@ function verifyAlerts(dependencies, alerts) {
   }
 }
 
-async function enableAutoMerge({ github, context, core, policyCheckId, expected, reviewerLogins, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+async function enableAutoMerge({ github, context, core, policyCheckId, expected, reviewerLogins, sleep = delay }) {
   const { owner, repo } = context.repo;
   const repository = `${owner}/${repo}`;
   if (context.eventName !== "workflow_run" || !expected?.headSha ||
@@ -356,4 +357,56 @@ async function finishPolicy({ github, context }, env = process.env) {
   });
 }
 
-module.exports = { startPolicy, checkAndEnable, finishPolicy, scopeAllowsSkip, enableAutoMerge, independentChecks, parseMetadata, policyContext, defaultReviewerLogins, resolveRun, verifyAlerts, verifyReviews };
+async function cleanMergedBranch({ github, context, core, sleep = delay }, number) {
+  const { owner, repo } = context.repo;
+  const { head_branch: branch, head_sha: sha } = context.payload.workflow_run;
+  if (!branch?.startsWith("dependabot/") || !/^[a-f0-9]{40}$/.test(sha)) return;
+
+  // Give GitHub time to merge and delete the branch before checking for a leftover.
+  let pr;
+  for (const wait of [15000, 15000, 30000]) {
+    await sleep(wait);
+    ({ data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number }));
+    if (!trusted(pr, `${owner}/${repo}`) || pr.head.ref !== branch || pr.head.sha !== sha ||
+        pr.base.repo.default_branch !== "main") return core.info("PR identity or branch changed. Skipping cleanup.");
+    if (pr.merged) break;
+    if (pr.state !== "open" || !pr.auto_merge) return core.info("Auto-merge is no longer pending.");
+  }
+  if (!pr.merged) return core.warning(`PR #${number} is still pending after one minute. Check its branch after merge.`);
+  if (pr.merged_by?.login !== "github-actions[bot]") return core.info("Skipping a manual merge.");
+
+  async function readBranch() {
+    try {
+      return (await github.rest.repos.getBranch({ owner, repo, branch })).data;
+    } catch (error) {
+      if (error.status !== 404) throw error;
+      return null;
+    }
+  }
+
+  const tip = await readBranch();
+  if (!tip) return core.info("Branch already deleted.");
+  if (tip.name !== branch || tip.protected !== false || tip.commit.sha !== sha) {
+    return core.info("Keeping a protected or changed branch.");
+  }
+  const open = await github.paginate(github.rest.pulls.list, { owner, repo, state: "open", per_page: 100 });
+  if (open.some(pull => pull.head.ref === branch || pull.base.ref === branch)) {
+    return core.info("Keeping a branch used by an open PR.");
+  }
+
+  // Unlike deleteRef, updateRefs checks the expected tip atomically with the deletion.
+  try {
+    await github.graphql(`mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }`, {
+      input: { repositoryId: pr.base.repo.node_id, refUpdates: [
+        { name: `refs/heads/${branch}`, beforeOid: sha, afterOid: "0".repeat(40) },
+      ] },
+    });
+    core.info(`Deleted the merged branch for PR #${number} at ${sha}.`);
+  } catch (error) {
+    const current = await readBranch();
+    if (current && current.commit.sha === sha) throw error;
+    core.info("Branch disappeared or moved during cleanup.");
+  }
+}
+
+module.exports = { startPolicy, checkAndEnable, finishPolicy, cleanMergedBranch, scopeAllowsSkip, enableAutoMerge, independentChecks, parseMetadata, policyContext, defaultReviewerLogins, resolveRun, verifyAlerts, verifyReviews };

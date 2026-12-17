@@ -79,6 +79,10 @@ The follow-up resolves the successful CI run to its open PR into `main`. It read
 
 Dependabot can omit the update type for an indirect npm dependency. When its signed metadata gives a numeric three-part version and the diff changes only npm lockfiles, the owner can merge after the required checks and all three current-head approvals pass.
 
+After the policy check completes, the same action waits up to one minute for an enabled auto-merge. GitHub gets the first chance to delete the branch. If GitHub Actions merges the PR into the default branch `main` and leaves its branch behind, the action checks that the branch belongs to the same repository, starts with `dependabot/`, is unprotected and has no open PR using it as head or base. The deletion requires the reviewed commit to still be the branch tip.
+
+If the wait expires, check the PR timeline and remote branch after the merge. A cleanup error appears in the workflow after the policy decision. The action never sweeps earlier merges.
+
 Infrastructure's gateway uses a digest-only Nginx pin. For a Dependabot change to `compose.yml`, the signed commit must identify Nginx as the sole direct production dependency, omit the update type and supply the exact new SHA-256 digest. The policy verifies that only the image digest changed. After all required checks and three current-head approvals pass, the owner merges manually. Production promotion remains separate.
 
 ### Security-alert configuration contract

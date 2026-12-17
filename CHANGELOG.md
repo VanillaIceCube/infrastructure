@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## 2026-12-16
 
+### Fixed
+
+- The shared Dependabot workflow now checks for a leftover branch after auto-merge and removes it only if it is unchanged, unprotected and unused.
+
 ### Changed
 
 - The malware gate now checks out the Infrastructure workflow commit in one step. It still reads the caller’s lockfiles from a separate bare Git repository.
