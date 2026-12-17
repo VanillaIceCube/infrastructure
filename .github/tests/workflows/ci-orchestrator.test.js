@@ -115,13 +115,16 @@ test("PR gates deliver independent results to the same three trusted reviewers",
   assert.deepEqual(ci.on.pull_request["branches-ignore"], ["env-prod"]);
   assert.deepEqual(Object.keys(ci.on), ["pull_request"]);
   const security = ["codeql", "dependency-vulnerability", ...(app ? ["dependency-malware"] : []), "secrets"];
+  // Apps adopt the two scan inputs independently. A caller must wire both jobs and results together.
+  const code = ci.jobs["code-review"];
+  const codeGates = app && code.needs ? ["dependency-vulnerability", "dependency-malware"] : [];
   const publishFromRepository = "${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}";
   for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"]]) {
     assert.equal(ci.jobs[job].uses, app ? shared("infrastructure", file) : `./.github/workflows/${file}.yml`);
     assert.equal(ci.jobs[job].with.application, app);
   }
   for (const [id, file, name, needs, secrets] of [
-    ["code-review", "review-code", "AI Code Review", [], ["OBI_WAN_OPENAI_API_KEY", "OBI_WAN_CODE_NOBI_PRIVATE_KEY"]],
+    ["code-review", "review-code", "AI Code Review", codeGates, ["OBI_WAN_OPENAI_API_KEY", "OBI_WAN_CODE_NOBI_PRIVATE_KEY"]],
     ["build-review", "review-build", "AI Build Sheriff Review", ["lints", "tests"], ["LINT_EASTWOOD_OPENAI_API_KEY", "LINT_EASTWOOD_PRIVATE_KEY"]],
     ["security-review", "review-security", "AI Security Review", security, ["ROBOCOP_OPENAI_API_KEY", "ROBOCOP_PRIVATE_KEY"]],
   ]) {
@@ -143,6 +146,10 @@ test("PR gates deliver independent results to the same three trusted reviewers",
   assert.equal(ci.jobs["security-review"].with.dependency_vulnerability_report,
     "${{ needs.dependency-vulnerability.outputs.vulnerability_report }}");
   if (app) {
+    assert.equal(code.with.dependency_vulnerability_result,
+      code.needs ? "${{ needs.dependency-vulnerability.result }}" : undefined);
+    assert.equal(code.with.dependency_malware_result,
+      code.needs ? "${{ needs.dependency-malware.result }}" : undefined);
     for (const [id, gate] of Object.entries({
       codeql: "alert-codeql", secrets: "gate-secrets",
       "dependency-vulnerability": "gate-vulnerability", "dependency-malware": "gate-malware",
