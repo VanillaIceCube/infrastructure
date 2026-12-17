@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-16
+
+### Changed
+
+- The malware gate now checks out the Infrastructure workflow commit in one step. It still reads the caller’s lockfiles from a separate bare Git repository.
+
 ## 2026-12-14
 
 ### Added
