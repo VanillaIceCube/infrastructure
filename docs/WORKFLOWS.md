@@ -54,6 +54,7 @@ flowchart TD
         success -->|Yes| evaluate["Check the current PR head and evaluate Dependabot Policy"]
         evaluate --> eligible{"Eligible Dependabot PR to main<br/>with required checks and approvals?"}
         eligible -->|Yes| enable["Request native auto-merge for the expected head"]
+        enable --> cleanup["Complete policy, then check for a leftover branch after auto-merge"]
         eligible -->|No| normal["Do not request auto-merge"]
     end
     subgraph mainPush["When main receives a push"]
