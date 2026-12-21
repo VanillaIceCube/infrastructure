@@ -52,26 +52,32 @@ jobs:
     with:
       publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
     secrets:
-      OBI_WAN_OPENAI_API_KEY: ${{ secrets.OBI_WAN_OPENAI_API_KEY }}
+      OBI_WAN_REVIEW_KEY: ${{ secrets.OBI_WAN_REVIEW_KEY }}
       OBI_WAN_CODE_NOBI_PRIVATE_KEY: ${{ secrets.OBI_WAN_CODE_NOBI_PRIVATE_KEY }}
     permissions:
-      statuses: read
-      checks: read
       contents: read
+      actions: read
+      issues: read
+      checks: read
       pull-requests: read
+      id-token: write
+      statuses: read
   build-review:
     name: AI Build Sheriff Review
     needs: [lints, tests]
     if: always() && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-build.yml@main
     secrets:
-      LINT_EASTWOOD_OPENAI_API_KEY: ${{ secrets.LINT_EASTWOOD_OPENAI_API_KEY }}
+      LINT_EASTWOOD_REVIEW_KEY: ${{ secrets.LINT_EASTWOOD_REVIEW_KEY }}
       LINT_EASTWOOD_PRIVATE_KEY: ${{ secrets.LINT_EASTWOOD_PRIVATE_KEY }}
     permissions:
-      statuses: read
-      checks: read
       contents: read
+      actions: read
+      issues: read
+      checks: read
       pull-requests: read
+      id-token: write
+      statuses: read
     with:
       publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
       lint_result: ${{ needs.lints.result }}
@@ -85,14 +91,16 @@ jobs:
     if: always() && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-security.yml@main
     secrets:
-      ROBOCOP_OPENAI_API_KEY: ${{ secrets.ROBOCOP_OPENAI_API_KEY }}
+      ROBOCOP_REVIEW_KEY: ${{ secrets.ROBOCOP_REVIEW_KEY }}
       ROBOCOP_PRIVATE_KEY: ${{ secrets.ROBOCOP_PRIVATE_KEY }}
     permissions:
-      statuses: read
-      actions: read
-      checks: read
       contents: read
+      actions: read
+      issues: read
+      checks: read
       pull-requests: read
+      id-token: write
+      statuses: read
       security-events: read
     with:
       publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
@@ -111,17 +119,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
+      - name: Load trusted CI policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: VanillaIceCube/infrastructure
+          ref: main
+          path: policy
+          persist-credentials: false
       - name: Require independent gates and applicable reviews
         env:
           RESULTS: ${{ toJSON(needs) }}
           REVIEW_RESULT: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}
-        run: |
-          jq -e --arg review "$REVIEW_RESULT" '
-            if type != "object" or length == 0 then error("PR job results are missing") else
-              to_entries | map(
-                (if (.key | endswith("-review")) then $review else "success" end) as $expected
-                | select(.value.result != $expected)
-                | "\(.key): \(.value.result // "missing") (expected \($expected))"
-              ) | if length == 0 then true else error(join(", ")) end
-            end
-          ' <<< "$RESULTS"
+        run: node policy/.github/scripts/require-ci.js
