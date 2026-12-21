@@ -30,13 +30,13 @@ Inside a shared job, `job.workflow_sha` selects the revision containing its scri
 
 The [application validator](../.github/scripts/validate-repository.js) reads the rendered local Compose configuration for each app. The backend and proxy must have distinct addresses in the private subnet. The network, gateway and broadcast addresses are reserved. Check Nginx and the backend Dockerfiles together when changing how the app handles forwarded headers.
 
-### Migration and rollback
+### Shared CI policy
 
-The [Agent Hub gate command](../.github/scripts/check-agent-hub.js) runs lint and audit from trusted Infrastructure and executes the caller’s locked Node tests separately. The [result command](../.github/scripts/require-ci.js) uses the [ruleset planner’s repository profiles](../.github/scripts/plan-required-checks.js) to enforce each caller’s full dependency list. The application profile adds the malware gate to lint, test, CodeQL, vulnerability and secret checks. Each caller keeps its existing job names. The result job loads only trusted Infrastructure policy and has no write permissions.
+The [Agent Hub gate command](../.github/scripts/check-agent-hub.js) runs lint and audit from trusted Infrastructure and executes the caller’s locked Node tests separately. The [result command](../.github/scripts/require-ci.js) uses the [ruleset planner’s repository profiles](../.github/scripts/plan-required-checks.js) to enforce each caller’s full dependency list. The result job reads the native PR event and job results with no write permissions. The head repository name and ID must agree on whether the PR comes from a fork. Missing or inconsistent identity fails the check. Only fork PRs may skip the three reviewers. All independent gates still have to pass.
 
 ### Coordinated workflow rollout
 
-Run `node .github/scripts/check-workflow-calls.js` in Infrastructure with locked dependencies installed and all six repositories checked out as siblings under their GitHub names. The command resolves local calls and shared `@main` references against those working trees. It checks declared input and secret names, required fields and permission levels at each call. It does not expand expressions, read secret values, approve grants or establish which revision GitHub will run.
+Run `node .github/scripts/check-workflow-calls.js` in Infrastructure with locked dependencies installed and all six repositories checked out as siblings under their GitHub names. The command resolves local calls and shared `@main` references against those working trees. It checks named inputs, literal input types, direct `needs.job.outputs.name` references, explicit secrets, required fields and permission levels at each call. It does not expand expressions, read secret values, approve grants or establish which revision GitHub will run.
 
 1. Record the last verified revision of every repository and the six proposed heads. Run each workflow suite, lint, layout audit and the cross-repository check together. Run the [Agent Hub build](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#codex-review-operations) twice and compare the locks and action pins. After commit, check `node ../infrastructure/.github/scripts/validate-workflows.js --compare-workflow-grants BASE HEAD` from each repository with its actual base and head SHAs.
 2. Stop on unapproved grants. The generated activation and conclusion jobs need OIDC. Review trust for the caller, workflow and ref with the owner and resolve the trusted-base comparison through a separately reviewed policy decision. Do not grant OIDC to independent scanners. Verify the metering service, caps, actor eligibility, scoped keys and off switches before enabling any inference.
@@ -48,8 +48,6 @@ Agent Hub, FullStackTemplate, MacroMapper, Mera and Notoli call [Triage Project]
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
 
 CodeQL runs the full Actions query suite. Before upload, it filters only `actions/unpinned-tag` findings for the two internal reusable workflow providers at `@main`. Keep `security-events: write` on each caller’s scan job and the shared analyzer jobs that upload results.
-
-Merge the provider change before switching callers. Preserve required check names, named secrets and triggers. Compare old and new checks on the same PR head with lint pushes and reviewer publication disabled. Cover human and Dependabot PRs, failed scans and stale or missing evidence. To roll back all callers, revert the shared change in its provider. [Pipeline diagrams](WORKFLOWS.md)
 
 <a id="reading-and-changing-the-automation"></a>
 
@@ -74,9 +72,7 @@ gh api "repos/VanillaIceCube/<repository>/rulesets/<main-ruleset-id>" \
   | node .github/scripts/plan-required-checks.js <repository>
 ```
 
-For each app, verify a fresh PR emits a passing `Required CI`, then replace the legacy `Auto Merge` requirement with `Required CI` from GitHub Actions in one ruleset update. Preserve the other settings. Merge all three app orchestrators and confirm their default branches no longer call the branch-rules workflow before merging its removal in Infrastructure.
-
-Verify the remaining new contexts on fresh human and Dependabot PRs, including docs-only, frontend, and backend changes, before making those contexts required. Read back the rulesets and rerun the preview to confirm parity. Verify that a failed check blocks an ordinary merge and that an intentional bypass appears in the ruleset audit.
+Verify the proposed checks on fresh human and Dependabot PRs, including docs-only, frontend and backend changes. Apply additions and approved retirements together, preserving unrelated settings. Read back the rulesets and rerun the preview to confirm parity. Verify that a failed check blocks an ordinary merge and that an intentional bypass appears in the ruleset audit.
 
 ### Protected Dependabot auto-merge
 

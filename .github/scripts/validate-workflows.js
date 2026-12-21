@@ -528,7 +528,7 @@ function audit(root = process.cwd()) {
   return errors.concat(missingTests.sort());
 }
 
-function compilerDiagnostic({ filepath, snippet, message }, paired = agentKinds) {
+function compilerDiagnostic({ filepath, snippet, message }, paired = []) {
   if (!paired.some(kind => filepath?.replaceAll("\\", "/") === agentLock(kind)) || !snippet) return false;
   const line = snippet.split("\n", 1)[0].trim();
   if (message.startsWith('unexpected key "cache-mode" for "job" section')) return line === "cache-mode: read";

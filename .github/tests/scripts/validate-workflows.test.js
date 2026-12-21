@@ -465,10 +465,11 @@ test("compiler compatibility leaves other workflows, fields, values and diagnost
     ['property "workflow_ref" is not defined in object type {check_run_id: number}', 'JOB_WORKFLOW_REF: ${{ job.workflow_ref }}'],
     ['property "workflow_file_path" is not defined in object type {check_run_id: number}', 'JOB_WORKFLOW_FILE_PATH: ${{ job.workflow_file_path }}'],
   ]) {
-    assert.equal(compilerDiagnostic({ filepath, message, snippet }), true);
+    assert.equal(compilerDiagnostic({ filepath, message, snippet }), false);
+    assert.equal(compilerDiagnostic({ filepath, message, snippet }, ["review"]), true);
     assert.equal(compilerDiagnostic({ filepath, message, snippet }, ["triage"]), false);
-    assert.equal(compilerDiagnostic({ filepath: workflow, message, snippet }), false);
-    assert.equal(compilerDiagnostic({ filepath, message, snippet: snippet + "-typo" }), false);
-    assert.equal(compilerDiagnostic({ filepath, message: "unrelated error", snippet }), false);
+    assert.equal(compilerDiagnostic({ filepath: workflow, message, snippet }, ["review"]), false);
+    assert.equal(compilerDiagnostic({ filepath, message, snippet: snippet + "-typo" }, ["review"]), false);
+    assert.equal(compilerDiagnostic({ filepath, message: "unrelated error", snippet }, ["review"]), false);
   }
 });

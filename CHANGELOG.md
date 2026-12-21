@@ -6,8 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- Shared CI recognizes the Agent Hub workflows `agent-review.lock.yml` and `agent-triage.lock.yml` with their corresponding sources and tests. The validator checks the pair before allowing the compiler’s filenames and specific newer GitHub syntax. Existing permission checks still apply.
-- All six repositories share a Required CI policy that rejects missing jobs. Infrastructure supplies Agent Hub’s lint, audit and test commands.
+- The workflow validator recognizes each verified Agent Hub source and lock pair. A local contract check validates reusable calls across all six repositories, including literal input types, named outputs, secrets and permissions.
+- All six repositories share a Required CI policy that rejects missing jobs and checks PR repository identity before allowing skipped reviews. Infrastructure supplies Agent Hub’s lint, audit and test commands.
 
 ### Changed
 

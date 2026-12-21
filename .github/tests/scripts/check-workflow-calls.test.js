@@ -16,7 +16,7 @@ function workflows() {
       },
     }],
     ["agent-hub/review.yml", {
-      on: { workflow_call: { inputs: { publish: { required: true } }, secrets: { REVIEW_KEY: { required: true } } } },
+      on: { workflow_call: { inputs: { publish: { type: "boolean", required: true } }, secrets: { REVIEW_KEY: { required: true } } } },
       jobs: { draft: { uses: "./.github/workflows/draft.lock.yml", permissions: { "id-token": "write" } } },
     }],
     ["agent-hub/draft.lock.yml", {
@@ -60,4 +60,19 @@ test("missing providers and non-callable workflows fail", () => {
   files.delete("agent-hub/draft.lock.yml");
   files.get("agent-hub/review.yml").on = { workflow_dispatch: null };
   assert.equal(checkWorkflowCalls(files).errors.length, 2);
+});
+
+test("a quoted boolean or a stale named output cannot silently change a caller", () => {
+  const files = workflows();
+  const { jobs } = files.get("notoli/ci.yml");
+  jobs.review.with.publish = "false";
+  jobs.result = { needs: "review", if: "needs.review.outputs.approved == 'true'" };
+  const { errors } = checkWorkflowCalls(files);
+  assert.equal(errors.length, 2);
+  assert.match(errors.join("\n"), /inputs.publish expects boolean/);
+  assert.match(errors.join("\n"), /unknown outputs.approved/);
+
+  jobs.review.with.publish = "${{ inputs.publish }}";
+  files.get("agent-hub/review.yml").on.workflow_call.outputs = { approved: { value: "${{ jobs.draft.outputs.result }}" } };
+  assert.deepEqual(checkWorkflowCalls(files).errors, []);
 });

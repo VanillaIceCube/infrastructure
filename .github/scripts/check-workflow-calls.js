@@ -24,6 +24,8 @@ function checkWorkflowCalls(files) {
   const levels = { none: 0, read: 1, write: 2 };
   let count = 0;
   for (const [source, workflow] of files) {
+    // A named output reference can silently evaluate to an empty string after a provider rename.
+    const references = [...JSON.stringify(workflow.jobs).matchAll(/\bneeds\.([\w-]+)\.outputs\.([\w-]+)/g)];
     for (const [id, job] of Object.entries(workflow.jobs)) {
       if (!job.uses) continue;
       count++;
@@ -44,12 +46,20 @@ function checkWorkflowCalls(files) {
           report("requires explicit secret names");
           continue;
         }
-        for (const key of Object.keys(passed ?? {})) {
+        for (const [key, value] of Object.entries(passed ?? {})) {
+          const spec = declared[key];
           if (!Object.hasOwn(declared, key)) report("unknown " + kind + "." + key);
+          else if (kind === "inputs" && typeof value !== spec.type && !String(value).includes("${{")) {
+            report("inputs." + key + " expects " + spec.type);
+          }
         }
         for (const [key, spec] of Object.entries(declared)) {
           if (spec.required && !Object.hasOwn(passed ?? {}, key)) report("missing " + kind + "." + key);
         }
+      }
+
+      for (const [, producer, name] of references) {
+        if (producer === id && !Object.hasOwn(contract?.outputs ?? {}, name)) report("unknown outputs." + name);
       }
 
       // Check each edge, including nested calls. Conditions cannot expand a caller's permissions.

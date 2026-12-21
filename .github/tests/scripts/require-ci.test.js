@@ -16,8 +16,14 @@ for (const [repo, extra] of [
   test(repo + " enforces every gate even when a caller drops a dependency", () => {
     const reviews = ["code-review", "build-review", "security-review"];
     const results = Object.fromEntries([...extra, "codeql", "secrets", ...reviews].map(name => [name, { result: "success" }]));
-    const run = (expected = "success") => requireCI("VanillaIceCube/" + repo, results, expected);
+    const repository = "VanillaIceCube/" + repo;
+    const base = { repo: { id: 1, full_name: repository } };
+    const fork = { repo: { id: 2, full_name: "contributor/" + repo } };
+    const run = (head = base) => requireCI(repository, results, { base, head });
     run();
+    results.extra = { result: "cancelled" };
+    assert.throws(() => run(), /extra: cancelled/);
+    delete results.extra;
     for (const gate of extra) {
       delete results[gate];
       assert.throws(() => run(), new RegExp(gate + ": missing"));
@@ -25,18 +31,29 @@ for (const [repo, extra] of [
       assert.throws(() => run(), new RegExp(gate + ": failure"));
       results[gate] = { result: "success" };
     }
-    assert.throws(() => run("skipped"), /code-review/);
+    assert.throws(() => run(fork), /code-review/);
     for (const name of reviews) results[name].result = "skipped";
-    run("skipped");
+    run(fork);
     assert.throws(() => run(), /security-review/);
     results.secrets.result = "cancelled";
     delete results.codeql;
-    assert.throws(() => run("skipped"), /codeql: missing/);
-    assert.throws(() => run("skipped"), /secrets: cancelled/);
-    assert.throws(() => requireCI("other/" + repo, results, "success"), /owner/);
+    assert.throws(() => run(fork), /codeql: missing/);
+    assert.throws(() => run(fork), /secrets: cancelled/);
+    assert.throws(() => requireCI("other/" + repo, results, { base, head: fork }), /owner/);
   });
 }
 
 test("unknown repositories cannot inherit a gate profile", () => {
-  assert.throws(() => requireCI("VanillaIceCube/example", {}, "success"), /Unknown JudeVerse repository/);
+  assert.throws(() => requireCI("VanillaIceCube/example", {}), /Unknown JudeVerse repository/);
+});
+
+test("missing or conflicting PR identity cannot excuse skipped reviewers", () => {
+  const repository = "VanillaIceCube/notoli";
+  const base = { repo: { id: 1, full_name: repository } };
+  const run = head => requireCI(repository, {}, { base, head });
+  assert.throws(() => run({ repo: null }), /Missing or foreign/);
+  assert.throws(() => run({ repo: { id: 2, full_name: "unknown" } }), /Missing or foreign/);
+  assert.throws(() => run(base), /PR job results are missing/);
+  assert.throws(() => run({ repo: { id: 2, full_name: repository } }), /Inconsistent/);
+  assert.throws(() => run({ repo: { id: 1, full_name: "other/notoli" } }), /Inconsistent/);
 });
