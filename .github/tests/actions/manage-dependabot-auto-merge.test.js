@@ -602,11 +602,6 @@ test("the policy checks the job contexts emitted by every Required CI dependency
       // The application path detector and its dependents do not run on an Infrastructure PR.
       if (caller.with?.application === false &&
           (["changes", "lint-results", "test-results"].includes(id) || job.needs === "changes")) continue;
-      if (dependency === "codeql" && id === "aggregate") {
-        assert.equal(caller.with.scan_only, true);
-        assert.equal(job.if, "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only");
-        continue;
-      }
       contexts.push(caller.name + " / " + (job.name ?? id));
     }
   }

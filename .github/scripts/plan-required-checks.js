@@ -12,11 +12,15 @@ const repositoryProfiles = {
   "mera-mera-no-mi-chest": "application",
 };
 
-function requiredContexts(repository) {
+function repositoryProfile(repository) {
   if (!Object.hasOwn(repositoryProfiles, repository)) {
     throw new Error("Unknown JudeVerse repository: " + repository);
   }
-  return [...checks.common, ...checks.reviews, ...checks[repositoryProfiles[repository]]];
+  return repositoryProfiles[repository];
+}
+
+function requiredContexts(repository) {
+  return [...checks.common, ...checks.reviews, ...checks[repositoryProfile(repository)]];
 }
 
 function planRequiredChecks(repository, ruleset) {
@@ -47,4 +51,4 @@ if (require.main === module) {
   console.log(JSON.stringify(plan, null, 2));
 }
 
-module.exports = { planRequiredChecks, requiredContexts };
+module.exports = { planRequiredChecks, repositoryProfile, repositories: Object.keys(repositoryProfiles), requiredContexts };

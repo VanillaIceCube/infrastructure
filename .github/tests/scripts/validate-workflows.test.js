@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const YAML = require("yaml");
-const { audit, changedGrants, check, checkCodeqlPins } = require("../../scripts/validate-workflows");
+const { audit, changedGrants, check, checkCodeqlPins, compilerDiagnostic } = require("../../scripts/validate-workflows");
 
 const workflow = ".github/workflows/example.yml";
 
@@ -406,4 +406,69 @@ test("external scripts come from an earlier checkout of shared main or a pinned 
   assert.ok(inspect({ lint: { steps: [checkout] }, test: { steps: [use] } }).includes(error));
   assert.ok(inspect({ lint: { steps: [{ ...checkout, with: { ...checkout.with, ref: "main" } }, use] } }).includes(error));
   assert.ok(inspect({ lint: { steps: [checkout, { run: "node .github/scripts/external.js" }] } }).includes(error));
+});
+
+test("only the matching strict Codex source, generated workflow and test can use the compiler layout", t => {
+  const { root, write } = fixture(t);
+  const lock = ".github/workflows/agent-review.lock.yml";
+  const source = "agents/shared/review/agent-review.md";
+  const tools = "agents/shared/review/review-tools.md";
+  const testFile = ".github/tests/workflows/agent-review.lock.test.js";
+  const metadata = { schema_version: "v4", strict: true, agent_id: "codex", compiler_version: "v1.4.8",
+    agent_model: "fixture", engine_versions: { codex: "1.0.0" } };
+  const manifest = { actions: [{ repo: "github/gh-aw-actions/setup", version: "v1.4.8", sha: revision }],
+    threat_detection: { mode: "enabled" } };
+  const generated = [
+    "# gh-aw-metadata: " + JSON.stringify(metadata), "# gh-aw-manifest: " + JSON.stringify(manifest),
+    "name: Review", "on: {workflow_call: {}}", "permissions: {}",
+    "jobs:", "  agent: {runs-on: ubuntu-latest}", "  detection: {runs-on: ubuntu-latest}",
+  ].join("\n");
+  const markdown = "---\nname: Review\ninlined-imports: true\nimports: [./review-tools.md]\non: {workflow_call: {}}\nengine: {id: codex, version: 1.0.0, model: fixture}\n---\nReview";
+  write(".github/scripts/fixture.js", "");
+  write(".github/tests/scripts/fixture.test.js", "");
+  write(lock, generated);
+  assert.match(audit(root).join("\n"), /agent-review.lock.yml: put kebab/);
+  write(source, markdown);
+  assert.match(audit(root).join("\n"), /agent-review.lock.yml: put kebab/);
+  write(tools, "Shared tools");
+  assert.match(audit(root).join("\n"), /missing .+agent-review.lock.test.js/);
+  write(testFile, "");
+  assert.deepEqual(audit(root), []);
+  for (const invalid of [generated + "\n# {{#runtime-import ./review-tools.md}}", generated.replace('"strict":true', '"strict":false'), generated.replace("v4", "v1"),
+    generated.replace("gh-aw-manifest", "other"), generated.replace("1.0.0", "2.0.0")]) {
+    write(lock, invalid);
+    assert.match(audit(root).join("\n"), /agent-review.lock.yml: put kebab/);
+  }
+  write(lock, generated);
+  write(lock.replace("review", "triage"), generated);
+  write(testFile.replace("review", "triage"), "");
+  assert.match(audit(root).join("\n"), /agent-triage.lock.yml: put kebab/);
+  write(source.replaceAll("review", "triage"), markdown.replace("review-tools", "triage-tools"));
+  write(tools.replaceAll("review", "triage"), "Triage tools");
+  assert.deepEqual(audit(root), []);
+  write(lock, generated + "\n  unsafe: {uses: third/party@main}");
+  assert.match(audit(root).join("\n"), /immutable SHA/);
+  write(lock, generated);
+  write(".github/workflows/agent-review.md", markdown);
+  assert.match(audit(root).join("\n"), /agent-review.md: put kebab/);
+  write(".github/workflows/unrelated.lock.yml", generated);
+  assert.match(audit(root).join("\n"), /unrelated.lock.yml: put kebab/);
+  const proposed = generated + "\n  activation: {permissions: {id-token: write}}";
+  assert.match(changedGrants(null, proposed, lock).join("\n"), /id-token: write outside/);
+});
+
+test("compiler compatibility leaves other workflows, fields, values and diagnostics visible", () => {
+  const filepath = ".github/workflows/agent-review.lock.yml";
+  for (const [message, snippet] of [
+    ['unexpected key "queue" for "concurrency" section', "queue: max"],
+    ['unexpected key "cache-mode" for "job" section', "cache-mode: read"],
+    ['property "workflow_ref" is not defined in object type {check_run_id: number}', 'JOB_WORKFLOW_REF: ${{ job.workflow_ref }}'],
+    ['property "workflow_file_path" is not defined in object type {check_run_id: number}', 'JOB_WORKFLOW_FILE_PATH: ${{ job.workflow_file_path }}'],
+  ]) {
+    assert.equal(compilerDiagnostic({ filepath, message, snippet }), true);
+    assert.equal(compilerDiagnostic({ filepath, message, snippet }, ["triage"]), false);
+    assert.equal(compilerDiagnostic({ filepath: workflow, message, snippet }), false);
+    assert.equal(compilerDiagnostic({ filepath, message, snippet: snippet + "-typo" }), false);
+    assert.equal(compilerDiagnostic({ filepath, message: "unrelated error", snippet }), false);
+  }
 });

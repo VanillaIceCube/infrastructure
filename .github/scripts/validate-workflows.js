@@ -1,5 +1,5 @@
 // Check workflow permissions, shared CI references, third-party pins and automation layout.
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
@@ -303,7 +303,50 @@ function checkCodeqlPins(root = process.cwd()) {
   return count;
 }
 
-function layoutProblem(file, testOwners, testDirectories) {
+const agentKinds = ["review", "triage"];
+const agentLock = kind => workflows + "/agent-" + kind + ".lock.yml";
+
+// Only recognize matching, independently checked pairs. No additional write grants.
+function codexPair(root, kind) {
+  const sourceFolder = "agents/shared/" + kind + "/";
+  const codexSource = sourceFolder + "agent-" + kind + ".md";
+  const codexTools = sourceFolder + kind + "-tools.md";
+  const codexLock = agentLock(kind);
+  function read(file) {
+    const target = path.join(root, file);
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+    if (!stat?.isFile() || stat.size > 1024 * 1024) return "";
+    return fs.readFileSync(target, "utf8").replaceAll("\r\n", "\n");
+  }
+  const lock = read(codexLock);
+  const source = read(codexSource);
+  const header = /^---\n([\s\S]*?)\n---\n/.exec(source);
+  if (!header || !lock.startsWith("# gh-aw-metadata: ") || !read(codexTools).trim() ||
+      /author_file|\{\{#runtime-import/.test(lock)) return false;
+  try {
+    const [metadata, manifest] = lock.split("\n", 2);
+    const info = JSON.parse(metadata.slice("# gh-aw-metadata: ".length));
+    if (!manifest.startsWith("# gh-aw-manifest: ")) return false;
+    const pins = JSON.parse(manifest.slice("# gh-aw-manifest: ".length));
+    const config = YAML.parse(header[1]);
+    const workflow = YAML.parse(lock);
+    const setup = pins.actions?.find(action => action.repo === "github/gh-aw-actions/setup");
+    return info.schema_version === "v4" && info.strict === true && info.agent_id === "codex" &&
+      /^v\d+\.\d+\.\d+$/.test(info.compiler_version) && setup?.version === info.compiler_version &&
+      /^[a-f0-9]{40}$/.test(setup.sha) && pins.threat_detection?.mode === "enabled" &&
+      config["inlined-imports"] === true && config.imports?.includes("./" + kind + "-tools.md") &&
+      config.engine?.id === "codex" && config.engine.version === info.engine_versions?.codex &&
+      config.engine.model === info.agent_model && config.strict !== false && config.name === workflow.name &&
+      !!config.on?.workflow_call && !!workflow.on?.workflow_call && !!workflow.jobs?.agent &&
+      !!workflow.jobs?.detection;
+  } catch {
+    return false;
+  }
+}
+
+function layoutProblem(file, testOwners, testDirectories, paired) {
+  if (paired.some(kind => file === agentLock(kind) ||
+      (file === tests + "/workflows/agent-" + kind + ".lock.test.js" && testOwners.has(file)))) return;
   const parts = file.split("/");
   const group = parts.slice(0, 2).join("/");
   const name = parts.at(-1);
@@ -403,6 +446,7 @@ function testLayout(root) {
 
 function audit(root = process.cwd()) {
   const files = repositoryFiles(root);
+  const paired = agentKinds.filter(kind => files.has(agentLock(kind)) && codexPair(root, kind));
   const directories = testLayout(root);
   const testDirectories = Object.values(directories);
   const testOwners = new Set();
@@ -426,7 +470,7 @@ function audit(root = process.cwd()) {
       errors.push(name + ": workflows and their executable helpers must be regular files");
       continue;
     }
-    const layout = layoutProblem(name, testOwners, testDirectories);
+    const layout = layoutProblem(name, testOwners, testDirectories, paired);
     if (layout) errors.push(name + ": " + layout);
     if (!isPolicyYaml(name)) continue;
     const source = fs.readFileSync(fullPath, "utf8");
@@ -484,12 +528,38 @@ function audit(root = process.cwd()) {
   return errors.concat(missingTests.sort());
 }
 
+function compilerDiagnostic({ filepath, snippet, message }, paired = agentKinds) {
+  if (!paired.some(kind => filepath?.replaceAll("\\", "/") === agentLock(kind)) || !snippet) return false;
+  const line = snippet.split("\n", 1)[0].trim();
+  if (message.startsWith('unexpected key "cache-mode" for "job" section')) return line === "cache-mode: read";
+  if (message.startsWith('unexpected key "queue" for "concurrency" section')) return line === "queue: max";
+  const field = /^property "(workflow_ref|workflow_file_path)" is not defined in object type \{check_run_id:/.exec(message);
+  return !!field && line.endsWith("$" + "{{ job." + field[1] + " }}") &&
+    /^(JOB_WORKFLOW_REF|JOB_WORKFLOW_FILE_PATH|GH_AW_INFO_WORKFLOW_ID): /.test(line);
+}
+
 function lintWorkflows() {
   // Actionlint 1.7.12 predates these GitHub.com job fields and the Dependabot alert permission.
-  execFileSync("actionlint", [
+  const args = [
     "-ignore", '^unknown permission scope "vulnerability-alerts"',
     "-ignore", '^property "workflow_(repository|sha)" is not defined in object type \\{check_run_id: number; container:',
-  ], { stdio: "inherit" });
+  ];
+  const paired = agentKinds.filter(kind => codexPair(process.cwd(), kind));
+  if (!paired.length) return execFileSync("actionlint", args, { stdio: "inherit" });
+
+  // Run the complete lint pass. Filter only the precise generated lines that
+  // this actionlint release cannot parse. Other jobs and files stay covered.
+  const result = spawnSync("actionlint", [...args, "-format", "{{json .}}"], {
+    encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error) throw result.error;
+  if (result.status === 0) return;
+  if (result.status !== 1) throw new Error("actionlint failed to complete");
+  const diagnostics = JSON.parse(result.stdout);
+  if (!Array.isArray(diagnostics) || !diagnostics.length) throw new Error("No actionlint diagnostics received");
+  const errors = diagnostics.filter(issue => !compilerDiagnostic(issue, paired));
+  if (errors.length) throw new Error(errors.map(issue =>
+    [issue.filepath, issue.line, issue.column].join(":") + ": " + issue.message).join("\n"));
 }
 
 function main(args) {
@@ -513,7 +583,7 @@ function main(args) {
   if (problems.length) throw new Error(problems.join("\n"));
 }
 
-module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, testLayout };
+module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, testLayout, compilerDiagnostic };
 if (require.main === module) {
   try {
     main(process.argv.slice(2));

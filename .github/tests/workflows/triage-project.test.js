@@ -14,6 +14,6 @@ test("the project workflow forwards newly opened issues, including public feedba
   assert.doesNotMatch(triage.if, /issue\.user|issue\.labels|issue\.body|reopened/);
   assert.match(triage.if, /github\.event_name == 'workflow_dispatch'/);
   assert.deepEqual(Object.keys(workflow.on.workflow_dispatch.inputs), ["number"]);
-  assert.equal(triage.secrets.CLERK_KENT_OPENAI_API_KEY, "${{ secrets.CLERK_KENT_OPENAI_API_KEY }}");
+  assert.equal(triage.secrets.CLERK_KENT_TRIAGE_KEY, "${{ secrets.CLERK_KENT_TRIAGE_KEY }}");
   assert.equal(triage.secrets.CLERK_KENT_PRIVATE_KEY, "${{ secrets.CLERK_KENT_PRIVATE_KEY }}");
 });
