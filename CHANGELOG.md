@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-20
+
+### Added
+
+- Shared CI recognizes the Agent Hub workflows `agent-review.lock.yml` and `agent-triage.lock.yml` with their corresponding sources and tests. The validator checks the pair before allowing the compiler’s filenames and specific newer GitHub syntax. Existing permission checks still apply.
+- All six repositories share a Required CI policy that rejects missing jobs. Infrastructure supplies Agent Hub’s lint, audit and test commands.
+
+### Changed
+
+- Run CodeQL Scan to upload results and CodeQL Alert to reconcile tickets. The shared scanner has no agent credentials or OIDC grant.
+- Reviewer, alert and board callers forward role-specific metering credentials to Agent Hub. Review pending OIDC grants and coordinate all callers before enabling gh-aw.
+
 ## 2026-12-16
 
 ### Fixed

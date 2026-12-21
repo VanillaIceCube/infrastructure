@@ -4,7 +4,7 @@
 
 ## New GitHub issues
 
-[Triage Project](../.github/workflows/triage-project.yml) adds opened and reopened issues to the JudeVerse board for this repository and its [callers](SETUP.md#judeverse-project-intake). For new issues, Infrastructure also calls [Clerk Kent](https://github.com/VanillaIceCube/agent-hub/blob/main/agents/clerk-kent/README.md) to fill missing fields and link related work. RoboCop maintains its own alert tickets.
+[Triage Project](../.github/workflows/triage-project.yml) adds opened and reopened issues to the JudeVerse board for this repository and its [callers](SETUP.md#judeverse-project-intake). For new issues, Infrastructure also calls [Clerk Kent](https://github.com/VanillaIceCube/agent-hub/blob/main/agents/clerk-kent/README.md) to fill missing fields and link related work. RoboCop maintains its own alert tickets. [Agent Hub](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md) hosts both compiled gh-aw workflows. Infrastructure provides caller configuration and board policy.
 
 If triage fails, [rerun Triage Project](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#recovery-and-integrations) on `main` with the existing issue number. Reopening only checks board membership.
 
@@ -87,7 +87,8 @@ flowchart TD
     midnight["Midnight Pacific every day"] --> codeql["CodeQL Alert"]
     midnight --> vuln["Vulnerability Alert"]
     midnight --> malware["Malware Alert"]
-    codeql --> scan["Full CodeQL scan and upload"]
+    midnight --> scanner["CodeQL Scan"]
+    scanner --> scan["Full CodeQL scan and upload"]
     codeql --> feed["Read open code-scanning alerts"]
     vuln --> deps["Read Dependabot vulnerabilities"]
     malware --> advisory["Classify malware advisories"]
@@ -98,4 +99,4 @@ flowchart TD
 
 ### Run alert workflows manually
 
-In the repository’s **Actions** tab, select the alert workflow and run it on `main`. **Vulnerability Alert** and **Malware Alert** reconcile their feeds with the repository’s tickets. For **CodeQL Alert**, enable `scan_only` to run a full scan and upload results. Leave it disabled to reconcile existing CodeQL alerts with tickets.
+In the repository’s **Actions** tab, select the alert workflow and run it on `main`. **Vulnerability Alert** and **Malware Alert** reconcile their feeds with the repository’s tickets. In Infrastructure, run [CodeQL Scan](../.github/workflows/alert-codeql.yml) to upload results. Run [CodeQL Alert](../.github/workflows/triage-codeql.yml) to reconcile existing alerts with tickets. Both run independently at midnight Pacific. Other repositories keep their manual `scan_only` choice.
