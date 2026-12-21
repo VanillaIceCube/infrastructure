@@ -42,7 +42,7 @@ Restart Codex and type `/mcp` to confirm `playwright` is connected. Use a dispos
 
 ### Agent switches
 
-Set `AGENT_HUB_REVIEW_PUBLISHING_ENABLED=true` to run and post automatic PR reviews and `AGENT_HUB_SECURITY_TRIAGE_ENABLED=true` to maintain alert tickets. Enable Clerk Kent with `AGENT_HUB_ISSUE_TRIAGE_ENABLED=true` after configuring access. [Agent switches](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#agent-switches)
+Set `AGENT_HUB_REVIEW_PUBLISHING_ENABLED=true` to post PR reviews and `AGENT_HUB_SECURITY_TRIAGE_ENABLED=true` to maintain alert tickets. Enable Clerk Kent with `AGENT_HUB_ISSUE_TRIAGE_ENABLED=true` after configuring access. [Agent switches](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#agent-switches)
 
 ### JudeVerse project intake
 
@@ -56,13 +56,13 @@ To verify intake after rollout, open an unassigned issue and follow the next new
 
 Clerk Kent recognizes its own generated parents. Its workflow asks Infrastructure’s project helper to verify the native Backlog status and project lane using the project token. Reruns preserve an existing lane and report a mismatch. The model step stays off for generated parents and RoboCop reports.
 
-For new issues and manual runs, the workflow calls [Agent Hub’s Clerk Kent workflow](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#github-issue-intake). In each source repository, configure `CLERK_KENT_APP_ID`, `OPENAI_REVIEWERS_PROJECT_ID`, `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_OPENAI_API_KEY`. [Triggers and recovery](WORKFLOWS.md#new-github-issues)
+For new issues and manual runs, the workflow calls [Agent Hub’s Clerk Kent workflow](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#github-issue-intake). In each source repository, set `CLERK_KENT_APP_ID` and `OPENAI_REVIEWERS_PROJECT_ID` as Actions variables. Store `CLERK_KENT_PRIVATE_KEY` and a dedicated `CLERK_KENT_OPENAI_API_KEY` from that reviewer project as Actions secrets. [Triggers and recovery](WORKFLOWS.md#new-github-issues)
 
 ### CI and release settings
 
 Infrastructure owns the shared gateway, release tooling and reusable CI gates. Enable advanced CodeQL, the dependency graph, Dependabot alerts and security updates, and available secret scanning and push protection. RoboCop uses this repo's native issue fields. [Pipeline and workflow contracts](WORKFLOWS.md) · [Ticket fields](TICKETS.md)
 
-- **Reviewer credentials.** The installed Apps are Obi-Wan (`4276219`), Lint Eastwood (`4271110`) and RoboCop (`4271112`). Keep the App IDs and individual PEMs. Calls use `OBI_WAN_OPENAI_API_KEY`, `LINT_EASTWOOD_OPENAI_API_KEY` and `ROBOCOP_OPENAI_API_KEY` in Actions and Dependabot. Alert jobs reuse RoboCop’s Actions key. Verify `OPENAI_REVIEWERS_PROJECT_ID` and the [job-specific OIDC policy](MAINTENANCE.md#agent-workflow-checks). Keep deployment secrets isolated. [Caller requirements](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#caller-changes)
+- **Reviewer credentials.** The installed Apps are Obi-Wan (`4276219`), Lint Eastwood (`4271110`) and RoboCop (`4271112`). Configure their IDs as Actions variables and set `OPENAI_REVIEWERS_PROJECT_ID` to the Infrastructure reviewer project. Each reviewer uses its own App PEM and OpenAI key. Store all six secrets in both Actions and Dependabot. Keep gateway SSH credentials in their deployment store. [Reviewer IDs, variable names and secret names](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/SETUP.md#reviewer-identities)
 - **Branch protection.** Both `main` and `env-prod` require PRs. On `main`, require resolved review threads and the common, Infrastructure, and reviewer profiles from GitHub Actions. Preserve the existing PR-only bypass. Verify the policy on a successful current-head PR before activating native auto-merge. Gateway promotion remains owner-authorized. [Required checks](MAINTENANCE.md#main-branch-required-checks)
 - **Verification after settings changes.** Confirm the independent checks and three native review identities on a same-repository PR and a Dependabot PR. After the authorized merge, check the CodeQL baseline and RoboCop's access to alerts and issue fields. [Workflow diagnostics](MAINTENANCE.md#-checks-and-diagnostics)
 - **Host and release setup.** For gateway certificates, networks and the deployment identity, use the gateway guide. For the launcher and its application contract, use the release guide. [Gateway setup](../gateway/README.md) · [Shared releases](../deploy/README.md)
