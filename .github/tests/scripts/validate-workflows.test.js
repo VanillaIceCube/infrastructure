@@ -78,46 +78,13 @@ test("write permission is scoped to the same workflow and job", () => {
   assert.deepEqual(changedGrants(old, "permissions: {}\n" + old, workflow), []);
 });
 
-test("new deployment write access is confined to Infrastructure and its reporting callers", () => {
-  const file = ".github/workflows/ci-record-deployment.yml";
-  const production = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8"));
-  const provider = YAML.stringify({ ...production, on: { workflow_call: null } });
-  const caller = {
-    on: { workflow_run: { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
-    permissions: {},
-    jobs: { record: {
-      uses: "VanillaIceCube/infrastructure/" + file + "@main",
-      permissions: { actions: "read", contents: "read", deployments: "write" },
-    } },
-  };
-  function compare(proposed, repo, filename = file) {
-    return changedGrants(null, typeof proposed === "string" ? proposed : YAML.stringify(proposed),
-      filename, null, "VanillaIceCube/" + repo);
-  }
-  assert.deepEqual(compare(provider, "infrastructure"), []);
-  assert.deepEqual(changedGrants(provider, YAML.stringify(production), file, null, "VanillaIceCube/infrastructure"), []);
-  assert.match(compare(production, "infrastructure").join("\n"), /requests deployments: write outside the trusted base grant/);
-  for (const repo of ["fullstack-template", "macromapper", "mera-mera-no-mi-chest", "notoli"]) {
-    assert.deepEqual(compare(caller, repo), []);
-  }
-  for (const missing of ["actions", "contents"]) {
-    const permissions = { ...caller.jobs.record.permissions };
-    delete permissions[missing];
-    const proposal = { ...caller, jobs: { record: { ...caller.jobs.record, permissions } } };
-    assert.match(compare(proposal, "notoli").join("\n"), /requests deployments: write outside the trusted base grant/, missing);
-  }
-  for (const [proposal, repo, filename] of [
-    [provider, "notoli"],
-    [provider.replace("actions/record-deployment", "actions/other"), "infrastructure"],
-    [provider.replace("github.token", "secrets.OTHER_TOKEN"), "infrastructure"],
-    [provider.replace("ref: ${{ job.workflow_sha }}", "ref: ${{ github.sha }}"), "infrastructure"],
-    [caller, "agent-hub"],
-    [caller, "notoli", workflow],
-    [{ ...caller, on: { ...caller.on, pull_request: null } }, "notoli"],
-    [{ ...caller, jobs: { publish: caller.jobs.record } }, "notoli"],
-    [{ ...caller, jobs: { record: { ...caller.jobs.record, uses: "VanillaIceCube/infrastructure/.github/workflows/other.yml@main" } } }, "notoli"],
-  ]) {
-    assert.match(compare(proposal, repo, filename).join("\n"), /requests deployments: write outside the trusted base grant/);
+test("deployment and scanner writes must already belong to the same job", () => {
+  for (const [name, scope] of [["ci-record-deployment", "deployments"], ["alert-codeql", "security-events"]]) {
+    const file = ".github/workflows/" + name + ".yml";
+    const source = "permissions: {}\njobs: {record: {permissions: {" + scope + ": write}}}";
+    assert.deepEqual(changedGrants(source, source, file), []);
+    assert.match(changedGrants(null, source, file)[0], /outside the trusted base grant/);
+    assert.match(changedGrants(source, source.replace("record:", "other:"), file)[0], /jobs.other requests/);
   }
 });
 
@@ -169,68 +136,6 @@ test("compares immutable Git objects even if working files change", (t) => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /workflow requests contents: write/);
   assert.notEqual(compare("0".repeat(40), head).status, 0);
-});
-
-test("the retired CodeQL upload permission moves only to the jobs that run the scanner", t => {
-  const oldPath = ".github/workflows/gate-codeql.yml";
-  const alertPath = ".github/workflows/alert-codeql.yml";
-  const schedule = { schedule: [{ cron: "0 0 * * *", timezone: "America/Los_Angeles" }], workflow_dispatch: null };
-  const manual = { inputs: { scan_only: { type: "boolean", default: false } } };
-  const reusable = { inputs: { scan_only: { type: "boolean", default: true } } };
-  const upload = { "security-events": "write" };
-  const analyzer = { name: "Analyze GitHub Actions", "runs-on": "ubuntu-latest", permissions: upload, steps: [{ run: "echo scan" }] };
-  const old = { on: { workflow_call: null, ...schedule }, permissions: {}, jobs: { "analyze-actions": analyzer } };
-  const ticketJob = { permissions: { contents: "read" }, "runs-on": "ubuntu-latest", steps: [{ run: "echo tickets" }] };
-  const oldAlert = { on: { workflow_run: { workflows: ["CodeQL Gate"], types: ["completed"] }, workflow_dispatch: null },
-    permissions: {}, jobs: { aggregate: ticketJob } };
-  const scanner = { on: { workflow_call: reusable, ...schedule, workflow_dispatch: manual }, permissions: {},
-    jobs: { "analyze-actions": { ...analyzer, name: "Analyze Actions" }, aggregate: ticketJob } };
-  const call = { uses: "VanillaIceCube/infrastructure/" + alertPath + "@" + revision, with: { scan_only: true }, permissions: upload };
-  const alerts = { on: { ...schedule, workflow_dispatch: manual }, permissions: {}, jobs: { aggregate: ticketJob, scan: call } };
-  function compare(file, proposed, previous = old, base = oldAlert) {
-    return changedGrants(base && YAML.stringify(base), YAML.stringify(proposed), file, YAML.stringify(previous));
-  }
-
-  assert.deepEqual(compare(alertPath, scanner), []);
-  assert.deepEqual(compare(alertPath, alerts), []);
-  const hubSchedule = { push: { branches: ["main"] }, ...schedule };
-  const hubScan = { on: { ...hubSchedule, workflow_dispatch: manual }, permissions: {},
-    jobs: { scan: { ...call, with: { scan_only: true, languages_in_tree: true } }, aggregate: ticketJob } };
-  const hubGate = { ...old, on: { workflow_call: null, ...hubSchedule }, jobs: { analyze: analyzer } };
-  assert.deepEqual(compare(alertPath, hubScan, hubGate, null), []);
-  assert.match(compare(alertPath, hubScan, hubGate).join("\n"), /outside the trusted base grant/);
-  assert.match(compare(alertPath, alerts, old, null).join("\n"), /outside the trusted base grant/);
-  assert.match(compare(alertPath, { ...hubScan, on: { ...hubScan.on, workflow_call: reusable } }, hubGate, null).join("\n"), /outside the trusted base grant/);
-
-  for (const [file, proposed] of [
-    [alertPath, hubScan],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, uses: "somewhere/else/scan.yml@" + revision } } }],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, uses: call.uses.replace(revision, "main") } } }],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, with: { scan_only: false } } } }],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, permissions: { ...upload, contents: "write" } } } }],
-    [alertPath, { ...alerts, jobs: { scan: call, aggregate: { ...ticketJob, permissions: upload } } }],
-    [alertPath, { ...scanner, on: { ...scanner.on, push: null } }],
-    [alertPath, { ...scanner, jobs: { "analyze-actions": { ...analyzer, steps: [{ run: "echo changed" }] } } }],
-    [workflow, alerts],
-  ]) {
-    assert.match(compare(file, proposed).join("\n"), /outside the trusted base grant/);
-  }
-  assert.match(compare(alertPath, alerts, { ...old, jobs: {} }).join("\n"), /security-events: write/);
-
-  // The old filename must disappear in the same change that transfers its upload permission.
-  const { root, write, commit } = fixture(t);
-  write(oldPath, YAML.stringify(old));
-  write(alertPath, YAML.stringify(oldAlert));
-  const base = commit();
-  write(alertPath, YAML.stringify(scanner));
-  function checkRevision(head) {
-    return spawnSync(process.execPath, [require.resolve("../../scripts/validate-workflows"), "--compare-workflow-grants", base, head],
-      { cwd: root, encoding: "utf8" });
-  }
-  assert.match(checkRevision(commit()).stderr, /outside the trusted base grant/);
-  fs.unlinkSync(path.join(root, oldPath));
-  const moved = checkRevision(commit());
-  assert.equal(moved.status, 0, moved.stderr);
 });
 
 test("audits the layout, referenced scripts and reachable composite actions", (t) => {
@@ -472,4 +377,46 @@ test("compiler compatibility leaves other workflows, fields, values and diagnost
     assert.equal(compilerDiagnostic({ filepath, message, snippet: snippet + "-typo" }, ["review"]), false);
     assert.equal(compilerDiagnostic({ filepath, message: "unrelated error", snippet }, ["review"]), false);
   }
+});
+test("OIDC follows the named agent call on every edit, including existing grants", () => {
+  const file = ".github/workflows/triage-codeql.yml";
+  const source = fs.readFileSync(path.join(__dirname, "../../workflows/triage-codeql.yml"), "utf8");
+  const compare = (text, name = file, repo = "VanillaIceCube/infrastructure") =>
+    changedGrants(source, text, name, repo);
+  assert.deepEqual(compare("# updated schedule\n" + source), []);
+  for (const errors of [
+    compare(source, workflow), compare(source, file, "VanillaIceCube/notoli"), compare(source, file, "other/infrastructure"),
+    compare(source.replace("@main", "@other")), compare(source.replace("triage-security", "review-build")),
+    compare(source.replace("aggregate:", "scanner:")),
+    compare(source + "\n  extra: {permissions: {id-token: write}}"),
+    compare(source.replace("aggregate:", "aggregate:\n    steps: []")),
+  ]) assert.match(errors.join("\n"), /requests id-token: write/);
+  assert.match(compare(source.replace("issues: read", "issues: write")).join("\n"), /requests issues: write/);
+  assert.match(compare(source.replace("permissions: {}", "permissions: {id-token: write}")).join("\n"),
+    /workflow requests id-token: write/);
+});
+
+test("only Agent Hub can call the local review lock with OIDC", () => {
+  const file = ".github/workflows/review-code.yml";
+  const source = "permissions: {}\njobs: {draft: {uses: ./.github/workflows/agent-review.lock.yml, permissions: {id-token: write}}}";
+  assert.deepEqual(changedGrants(null, source, file, "VanillaIceCube/agent-hub"), []);
+  assert.match(changedGrants(source, source, file, "VanillaIceCube/notoli")[0], /id-token/);
+  assert.match(changedGrants(source, source.replace("agent-review", "agent-triage"), file, "VanillaIceCube/agent-hub")[0], /id-token/);
+});
+
+test("OIDC on generated jobs is confined to the Agent Hub activation and conclusion", () => {
+  const file = ".github/workflows/agent-review.lock.yml";
+  const repository = "VanillaIceCube/agent-hub";
+  const job = { permissions: { "id-token": "write" }, steps: [{ uses: "github/gh-aw-actions/setup@" + revision }] };
+  const source = YAML.stringify({
+    name: "Codex review", on: { workflow_call: {} }, permissions: {},
+    jobs: { agent: {}, detection: {}, activation: { ...job, needs: "pre_activation" },
+      conclusion: { ...job, needs: ["activation", "agent", "detection"] } },
+  });
+  assert.deepEqual(changedGrants(null, source, file, repository), []);
+  for (const text of [
+    source.replace("workflow_call", "push"), source.replace("activation:", "scan:"),
+    source.replace("github/gh-aw-actions/setup", "other/action"), source.replace("pre_activation", "other"),
+  ]) assert.match(changedGrants(source, text, file, repository)[0], /id-token/);
+  assert.match(changedGrants(source, source, file, "VanillaIceCube/notoli")[0], /id-token/);
 });

@@ -28,18 +28,13 @@ function planRequiredChecks(repository, ruleset) {
   if (ruleset.enforcement !== "active" || !rule) throw new Error("Expected the active main ruleset with required status checks");
   const contexts = requiredContexts(repository);
   const existing = rule.parameters.required_status_checks;
-  const retire = [];
   for (const check of existing) {
-    if (check.integration_id != null && check.integration_id !== githubActions) {
+    if (!contexts.includes(check.context) || (check.integration_id != null && check.integration_id !== githubActions)) {
       throw new Error("Review the existing requirement before applying the plan: " + check.context);
     }
-    if (contexts.includes(check.context)) continue;
-    if (repositoryProfiles[repository] === "application" && check.context === "Auto Merge") retire.push(check.context);
-    else throw new Error("Review the existing requirement before applying the plan: " + check.context);
   }
   return {
     add: contexts.filter(name => !existing.some(check => check.context === name)),
-    retire,
     bindToGitHubActions: existing.filter(check => contexts.includes(check.context) && check.integration_id == null)
       .map(check => check.context),
     requiredStatusChecks: contexts.map(context => ({ context, integration_id: githubActions })),

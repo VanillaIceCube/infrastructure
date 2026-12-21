@@ -34,14 +34,22 @@ The [application validator](../.github/scripts/validate-repository.js) reads the
 
 The [Agent Hub gate command](../.github/scripts/check-agent-hub.js) runs lint and audit from trusted Infrastructure and executes the caller’s locked Node tests separately. The [result command](../.github/scripts/require-ci.js) uses the [ruleset planner’s repository profiles](../.github/scripts/plan-required-checks.js) to enforce each caller’s full dependency list. The result job reads the native PR event and job results with no write permissions. The head repository name and ID must agree on whether the PR comes from a fork. Missing or inconsistent identity fails the check. Only fork PRs may skip the three reviewers. All independent gates still have to pass.
 
-### Coordinated workflow rollout
+### Agent workflow checks
 
-Run `node .github/scripts/check-workflow-calls.js` in Infrastructure with locked dependencies installed and all six repositories checked out as siblings under their GitHub names. The command resolves local calls and shared `@main` references against those working trees. It checks named inputs, literal input types, direct `needs.job.outputs.name` references, explicit secrets, required fields and permission levels at each call. It does not expand expressions, read secret values, approve grants or establish which revision GitHub will run.
+Shared calls use `@main`. Run `node .github/scripts/check-workflow-calls.js` with all six repositories checked out as siblings. The command checks local and shared calls against those trees, including inputs, outputs, secret names and permission levels. Check the resolved workflow revisions in GitHub when diagnosing a failed call.
 
-1. Record the last verified revision of every repository and the six proposed heads. Run each workflow suite, lint, layout audit and the cross-repository check together. Run the [Agent Hub build](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#codex-review-operations) twice and compare the locks and action pins. After commit, check `node ../infrastructure/.github/scripts/validate-workflows.js --compare-workflow-grants BASE HEAD` from each repository with its actual base and head SHAs.
-2. Stop on unapproved grants. The generated activation and conclusion jobs need OIDC. Review trust for the caller, workflow and ref with the owner and resolve the trusted-base comparison through a separately reviewed policy decision. Do not grant OIDC to independent scanners. Verify the metering service, caps, actor eligibility, scoped keys and off switches before enabling any inference.
-3. Land the independent Infrastructure validator, planner and result command before workflows that load them from `main`. Keep the provider interface and updated caller tests together for the cutover. Coordinate one change window for the Agent Hub interfaces, Infrastructure callers and project workflow, FullStackTemplate and all three apps. Shared references follow `main`, so simultaneous pushes cannot guarantee matching revisions. Pause unrelated merges and avoid scheduled jobs during the window. Recheck each PR against the published providers and stop if any required check cannot run. Never bypass a required review to complete the rollout.
-4. Verify same-repository and fork behavior, Dependabot, all three reviewer identities, exact head check sources, project intake and each alert feed. Enable publishing only after authorized non-publishing checks. If a contract or required check fails, stop the gateway, cancel active runs and restore the matched revisions together. Reconcile delivered comments and tickets before retrying. Application deployment remains a separate decision.
+The [workflow validator](../.github/scripts/validate-workflows.js) checks `id-token: write` on every audit and on changed workflows, including jobs that already hold the grant.
+
+| Caller | Allowed use of OIDC |
+| --- | --- |
+| CI orchestrator | The code, build and security jobs call their corresponding Agent Hub reviewer at `@main`. |
+| Project intake | Each caller uses Infrastructure’s project workflow. Infrastructure calls Clerk Kent in Agent Hub. |
+| Alert feeds | Only the aggregation job calls RoboCop. Infrastructure separates CodeQL triage from the reusable scanner. |
+| Agent Hub | Review and triage jobs call local locks. Review handoffs call the consultation workflow. Within a lock only activation and conclusion may request OIDC. |
+
+The policy checks the repository, workflow path, job and target. It rejects workflow-wide OIDC. Keep third-party pins, source and lock verification, and external identity provider trust reviews separate. For a commit comparison set `GITHUB_REPOSITORY` to the caller’s full name and run `node ../infrastructure/.github/scripts/validate-workflows.js --compare-workflow-grants BASE HEAD` from the caller with full commit SHAs.
+
+Follow [Agent Hub operations](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#codex-review-operations) for gateway policy, credentials, metrics, publication controls and shutdown. Verify the exact head checks for human and Dependabot PRs, fork exclusions, board intake and each alert feed.
 
 Agent Hub, FullStackTemplate, MacroMapper, Mera and Notoli call [Triage Project](../.github/workflows/triage-project.yml) at `@main`. Infrastructure also runs it for its own issues. Each caller passes `JUDEVERSE_PROJECT_TOKEN` for [board membership](../.github/actions/judeverse-project/action.yml) and its own `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_TRIAGE_KEY` secrets for [issue intake](SETUP.md#judeverse-project-intake).
 
@@ -55,7 +63,7 @@ CodeQL runs the full Actions query suite. Before upload, it filters only `action
 
 Use the architecture guide for action and script filenames, test placement, and fixtures. Keep the caller's credential boundary visible in the workflow. [GitHub automation layout](ARCHITECTURE.md#github-automation)
 
-- **Enforcement** runs in the PR test gate when GitHub automation changes. [validate-workflows.js](../.github/scripts/validate-workflows.js) checks layout, local action reachability, workflow script references, pins and explicit permissions. Proposed write permissions are compared with the same workflow and job in the trusted base commit. On first adoption, the audit allows `deployments: write` on the reporting job in Infrastructure and the designated application callers (FullStackTemplate, MacroMapper, Mera Mera no Mi Chest and Notoli). The gateway workflow delegates host operations to Infrastructure’s gateway transport.
+- **Enforcement** runs in the PR test gate when GitHub automation changes. [validate-workflows.js](../.github/scripts/validate-workflows.js) checks layout, local action reachability, workflow script references, pins and explicit permissions. All other write permissions must already belong to the same workflow and job in the trusted base commit. The gateway workflow delegates host operations to Infrastructure’s gateway transport.
 
 Agent Hub compiles Markdown under `agents/shared/review/` and `agents/shared/triage/` into `agent-review.lock.yml` and `agent-triage.lock.yml`. Each has its own tools and matching workflow test. The validator checks the shared name, engine, compiler metadata and detector before recognizing this layout. Actionlint still sees every workflow. For each individually validated pair, the validator recognizes the emitted job workflow fields, read cache mode and maximum concurrency queue that actionlint 1.7.12 cannot parse. The normal pin, trigger, permission and trusted-base checks remain in force. Recompile in Agent Hub to verify the generated bytes. Metadata alone cannot establish provenance or authorize new OIDC grants.
 
@@ -65,14 +73,14 @@ Use the [required check profiles](../.github/config/required-checks.json) to con
 
 `Required CI` runs in each repository’s PR orchestrator and fails on missing, failed, cancelled, or unexpectedly skipped results. Application lint and test summaries and `CodeQL Results` validate scoped child jobs. Fork PRs run independent gates without reviewer credentials. Scheduled alerts, deployments, and the conditional standalone Code Scanning `CodeQL` status stay outside the required profiles.
 
-From the Infrastructure checkout, preview additions, retirements, and GitHub Actions bindings for each main ruleset.
+From the Infrastructure checkout, preview additions and GitHub Actions bindings for each main ruleset.
 
 ```sh
 gh api "repos/VanillaIceCube/<repository>/rulesets/<main-ruleset-id>" \
   | node .github/scripts/plan-required-checks.js <repository>
 ```
 
-Verify the proposed checks on fresh human and Dependabot PRs, including docs-only, frontend and backend changes. Apply additions and approved retirements together, preserving unrelated settings. Read back the rulesets and rerun the preview to confirm parity. Verify that a failed check blocks an ordinary merge and that an intentional bypass appears in the ruleset audit.
+Verify the proposed checks on fresh human and Dependabot PRs, including docs-only, frontend and backend changes. The planner stops on an unfamiliar requirement. Review it before applying additions and preserve unrelated settings. Read back the rulesets and rerun the preview to confirm parity. Verify that a failed check blocks an ordinary merge and that an intentional bypass appears in the ruleset audit.
 
 ### Protected Dependabot auto-merge
 
