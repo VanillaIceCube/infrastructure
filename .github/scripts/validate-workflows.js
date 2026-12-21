@@ -1,11 +1,20 @@
 // Check workflow permissions, shared CI references, third-party pins and automation layout.
-const { execFileSync, spawnSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const { isDeepStrictEqual } = require("node:util");
 const YAML = require("yaml");
-const { repositories } = require("./plan-required-checks");
 
 const workflows = ".github/workflows";
+const oldCodeqlGate = workflows + "/gate-codeql.yml";
+const codeqlAlerts = workflows + "/alert-codeql.yml";
+const deploymentReport = workflows + "/ci-record-deployment.yml";
+const deploymentCallers = new Set([
+  "vanillaicecube/fullstack-template",
+  "vanillaicecube/macromapper",
+  "vanillaicecube/mera-mera-no-mi-chest",
+  "vanillaicecube/notoli",
+]);
 const actions = ".github/actions";
 const scripts = ".github/scripts";
 const tests = ".github/tests";
@@ -100,7 +109,7 @@ function effectiveWrites(source, trustedBase) {
     if (!(permissions instanceof Map)) throw new Error("workflow permissions must enumerate scopes");
     return new Set([...permissions].filter(([, level]) => level === "write").map(([scope]) => scope));
   }
-  // An absent permission block on the base authorizes no writes.
+  // Older reviewed workflows may omit defaults. Only explicitly granted writes carry over.
   const defaults = workflow.has("permissions") ? workflow.get("permissions") : trustedBase && new Map();
   const result = new Map([[null, writes(defaults)]]);
   for (const [job, definition] of workflow.get("jobs") ?? []) {
@@ -110,74 +119,94 @@ function effectiveWrites(source, trustedBase) {
   return result;
 }
 
-// A job can request OIDC only on its own edge of the agent workflow graph.
-// Recheck this on every edit, even when the base already granted id-token.
-function agentOidc(repository, file, job, workflow) {
-  const repo = repository?.split("/")[1];
-  if (!repositories.includes(repo) || repository !== "VanillaIceCube/" + repo || !job) return false;
-  const definition = workflow.jobs[job];
-  const hub = repo === "agent-hub";
-  const infra = repo === "infrastructure";
-  const local = name => "./" + workflows + "/" + name + ".yml";
-  const shared = (name, provider = "agent-hub") => "VanillaIceCube/" + provider + "/" + workflows + "/" + name + ".yml@main";
+// Carry only the old CodeQL upload grant when its workflow is retired.
+function codeqlUploadJobs(legacy, proposed, base) {
+  const previous = YAML.parse(legacy, yamlOptions);
+  const next = YAML.parse(proposed, yamlOptions);
+  const grants = effectiveWrites(legacy, true);
+  const canUpload = id => grants.get(id)?.has("security-events");
 
-  if (hub && agentKinds.some(kind => file === agentLock(kind) && workflow.name === "Codex " + kind)) {
-    const { needs, steps } = definition;
-    return Object.keys(workflow.on ?? {}).length === 1 && workflow.on.workflow_call &&
-      workflow.jobs.agent && workflow.jobs.detection &&
-      /^github\/gh-aw-actions\/setup@[a-f0-9]{40}$/.test(steps?.[0]?.uses) &&
-      ((job === "activation" && needs === "pre_activation") ||
-       (job === "conclusion" && Array.isArray(needs) && needs.includes("activation") && needs.includes("detection")));
+  const { workflow_call, ...events } = previous.on ?? {};
+  const nextEvents = { ...next.on };
+  const reusable = Object.hasOwn(nextEvents, "workflow_call");
+  delete nextEvents.workflow_call;
+  // AgentHub's reviewed gate scanned main on push. Only the other repositories already had an alert workflow.
+  const hub = Object.hasOwn(events, "push");
+  if (!events.schedule || hub !== (base === null)) return [];
+
+  // The existing manual trigger gains one checkbox for a scan-only dispatch.
+  if (Object.hasOwn(nextEvents, "workflow_dispatch")) {
+    const dispatch = nextEvents.workflow_dispatch;
+    if (!isDeepStrictEqual(Object.keys(dispatch?.inputs ?? {}), ["scan_only"]) ||
+        dispatch.inputs.scan_only.type !== "boolean" || dispatch.inputs.scan_only.default !== "false") return [];
+    nextEvents.workflow_dispatch = events.workflow_dispatch;
+  }
+  if (!isDeepStrictEqual(nextEvents, events)) return [];
+
+  if (reusable) {
+    if (hub || workflow_call === undefined ||
+        next.on.workflow_call?.inputs?.scan_only?.default !== "true" ||
+        !isDeepStrictEqual(previous.env, next.env) || !isDeepStrictEqual(previous.defaults, next.defaults)) return [];
+    // Check names vary by caller. Each job receiving upload access keeps its reviewed implementation.
+    return ["analyze-python", "analyze-javascript", "analyze-actions"].filter(id => {
+      const job = next.jobs?.[id];
+      return job && canUpload(id) && isDeepStrictEqual({ ...previous.jobs[id], name: job.name }, job);
+    });
   }
 
-  const calls = target => definition.uses === target && !definition.steps && !definition["runs-on"] &&
-    definition.secrets !== "inherit";
-  if (file === workflows + "/ci-orchestrator.yml") {
-    const role = /^(code|build|security)-review$/.exec(job)?.[1];
-    return role && calls(shared("review-" + role));
-  }
-  if (file === workflows + "/triage-project.yml") {
-    return infra ? job === "triage" && calls(shared("triage-issues")) :
-      job === "add-issue" && calls(shared("triage-project", "infrastructure"));
-  }
-  if (job === "aggregate" && ["alert-malware", "alert-vulnerability", infra ? "triage-codeql" : "alert-codeql"]
-    .some(name => file === workflows + "/" + name + ".yml")) {
-    return calls(hub ? local("triage-security") : shared("triage-security"));
-  }
-  if (!hub) return false;
-  if (/^\.github\/workflows\/review-(code|build|security)\.yml$/.test(file)) {
-    return (job === "draft" && calls(local("agent-review.lock"))) ||
-      (job === "handoff" && calls(local("review-handoff")));
-  }
-  if (file === workflows + "/review-handoff.yml") {
-    return ["consult", "consult2", "consult3"].includes(job) && calls(local("agent-triage.lock"));
-  }
-  return [workflows + "/triage-issues.yml", workflows + "/triage-security.yml"].includes(file) &&
-    job === "draft" && calls(local("agent-triage.lock"));
+  const scan = next.jobs?.scan;
+  if (!scan || !["analyze-actions", "analyze"].some(canUpload)) return [];
+  const knownScanner = /^VanillaIceCube\/infrastructure\/\.github\/workflows\/alert-codeql\.yml@[a-f0-9]{40}$/.test(scan.uses);
+  const inputs = hub ? { languages_in_tree: "true", scan_only: "true" } : { scan_only: "true" };
+  const callerKeys = ["name", "uses", "with", "permissions", "if"];
+  return knownScanner && isDeepStrictEqual(scan.with, inputs) &&
+    Object.keys(scan).every(key => callerKeys.includes(key)) ? ["scan"] : [];
 }
 
-function checkOidc(workflow, file, repository) {
-  const errors = [];
-  if (workflow.permissions?.["id-token"] === "write") {
-    errors.push(file + ": workflow requests id-token: write outside the agent workflow policy");
+function deploymentReportingJob(proposed, repository) {
+  const { on: events, jobs } = YAML.parse(proposed, yamlOptions);
+  const record = jobs?.record;
+  if (!record || !events) return false;
+  const triggers = Object.keys(events);
+  const repo = repository?.toLowerCase();
+  if (repo === "vanillaicecube/infrastructure") {
+    const steps = record.steps;
+    if (!Array.isArray(steps) || steps.length !== 2) return false;
+    const [checkout, report] = steps;
+    return triggers.length === 1 && triggers[0] === "workflow_call" &&
+      /^actions\/checkout@[a-f0-9]{40}$/.test(checkout?.uses) &&
+      checkout.with?.repository === "${{ job.workflow_repository }}" &&
+      checkout.with.ref === "${{ job.workflow_sha }}" &&
+      checkout.with["persist-credentials"] === "false" &&
+      report?.uses === "./.github/actions/record-deployment" &&
+      isDeepStrictEqual(report.with, { github_token: "${{ github.token }}" }) &&
+      Object.keys(report).every(key => ["name", "uses", "with"].includes(key));
   }
-  for (const [job, definition] of Object.entries(workflow.jobs ?? {})) {
-    if (definition?.permissions?.["id-token"] === "write" && !agentOidc(repository, file, job, workflow)) {
-      errors.push(file + ": jobs." + job + " requests id-token: write outside the agent workflow policy");
+  return deploymentCallers.has(repo) &&
+    record.uses === "VanillaIceCube/infrastructure/" + deploymentReport + "@main" &&
+    record.permissions?.actions === "read" && record.permissions.contents === "read" &&
+    triggers.length === 2 && Object.hasOwn(events, "workflow_dispatch") &&
+    isDeepStrictEqual(events.workflow_run, { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] });
+}
+
+function changedGrants(base, proposed, file, retiredCodeql, repository) {
+  const approved = base === null ? new Map() : effectiveWrites(base, true);
+  if (retiredCodeql && file === codeqlAlerts) {
+    for (const job of codeqlUploadJobs(retiredCodeql, proposed, base)) {
+      const writes = approved.get(job) ?? new Set();
+      writes.add("security-events");
+      approved.set(job, writes);
     }
   }
-  return errors;
-}
-
-function changedGrants(base, proposed, file, repository) {
-  const approved = base === null ? new Map() : effectiveWrites(base, true);
-  const errors = checkOidc(YAML.parse(proposed, yamlOptions), file, repository);
+  // The reviewed reporting job and its callers need this grant on first adoption.
+  if (base === null && file === deploymentReport && deploymentReportingJob(proposed, repository)) {
+    approved.set("record", new Set(["deployments"]));
+  }
+  const errors = [];
   for (const [job, writes] of effectiveWrites(proposed, false)) {
     const context = job === null ? "workflow" : "jobs." + job;
     for (const scope of [...writes].sort()) {
-      if (scope !== "id-token" && !approved.get(job)?.has(scope)) {
-        errors.push(file + ": " + context + " requests " + scope + ": write outside the trusted base grant");
-      }
+      if (!approved.get(job)?.has(scope)) errors.push(file + ": " + context + " requests " + scope + ": write outside the trusted base grant");
     }
   }
   return errors;
@@ -212,6 +241,7 @@ function compareCommits(base, head, root = process.cwd()) {
     return git(root, "cat-file", "blob", oid);
   }
   const errors = [];
+  const retiredCodeql = !after.has(oldCodeqlGate) && before.get(oldCodeqlGate);
   for (const [file, oid] of after) {
     if (before.get(file) === oid) continue;
     const proposed = read(oid);
@@ -221,7 +251,8 @@ function compareCommits(base, head, root = process.cwd()) {
       continue;
     }
     const baseSource = before.has(file) ? read(before.get(file)) : null;
-    errors.push(...changedGrants(baseSource, proposed, file, process.env.GITHUB_REPOSITORY));
+    const transfer = retiredCodeql && file === codeqlAlerts;
+    errors.push(...changedGrants(baseSource, proposed, file, transfer ? read(retiredCodeql) : null, process.env.GITHUB_REPOSITORY));
   }
   return errors;
 }
@@ -241,7 +272,8 @@ function repositoryFiles(root) {
 }
 
 function isPolicyYaml(name) {
-  return /\.ya?ml$/i.test(name) && !name.startsWith(tests + "/");
+  // Older consumer revisions kept test data directly under .github/fixtures.
+  return /\.ya?ml$/i.test(name) && !name.startsWith(tests + "/") && !name.startsWith(".github/fixtures/");
 }
 
 function checkCodeqlPins(root = process.cwd()) {
@@ -271,70 +303,12 @@ function checkCodeqlPins(root = process.cwd()) {
   return count;
 }
 
-const agentKinds = ["review", "triage"];
-const agentLock = kind => workflows + "/agent-" + kind + ".lock.yml";
-
-// Each generated workflow must have its own matching source and tools.
-function codexPair(root, kind) {
-  const sourceFolder = "agents/shared/" + kind + "/";
-  const codexSource = sourceFolder + "agent-" + kind + ".md";
-  const codexTools = sourceFolder + kind + "-tools.md";
-  const codexLock = agentLock(kind);
-  function read(file) {
-    const target = path.join(root, file);
-    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
-    let fd;
-    try {
-      fd = fs.openSync(target, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
-      const stat = fs.fstatSync(fd, { bigint: true });
-      if (!stat.isFile() || stat.size > 1024 * 1024) return "";
-      // Windows lacks O_NOFOLLOW. Verify the entry still names the opened regular file.
-      if (O_NOFOLLOW === undefined) {
-        const entry = fs.lstatSync(target, { bigint: true });
-        if (!entry.isFile() || entry.dev !== stat.dev || entry.ino !== stat.ino) return "";
-      }
-      return fs.readFileSync(fd, "utf8").replaceAll("\r\n", "\n");
-    } catch (error) {
-      if (["ENOENT", "ELOOP", "EISDIR"].includes(error.code)) return "";
-      throw error;
-    } finally {
-      if (fd !== undefined) fs.closeSync(fd);
-    }
-  }
-  const lock = read(codexLock);
-  const source = read(codexSource);
-  const header = /^---\n([\s\S]*?)\n---\n/.exec(source);
-  if (!header || !lock.startsWith("# gh-aw-metadata: ") || !read(codexTools).trim() ||
-      /author_file|\{\{#runtime-import/.test(lock)) return false;
-  try {
-    const [metadata, manifest] = lock.split("\n", 2);
-    const info = JSON.parse(metadata.slice("# gh-aw-metadata: ".length));
-    if (!manifest.startsWith("# gh-aw-manifest: ")) return false;
-    const pins = JSON.parse(manifest.slice("# gh-aw-manifest: ".length));
-    const config = YAML.parse(header[1]);
-    const workflow = YAML.parse(lock);
-    const setup = pins.actions?.find(action => action.repo === "github/gh-aw-actions/setup");
-    return info.schema_version === "v4" && info.strict === true && info.agent_id === "codex" &&
-      /^v\d+\.\d+\.\d+$/.test(info.compiler_version) && setup?.version === info.compiler_version &&
-      /^[a-f0-9]{40}$/.test(setup.sha) && pins.threat_detection?.mode === "enabled" &&
-      config["inlined-imports"] === true && config.imports?.includes("./" + kind + "-tools.md") &&
-      config.engine?.id === "codex" && config.engine.version === info.engine_versions?.codex &&
-      config.engine.model === info.agent_model && config.strict !== false && config.name === workflow.name &&
-      !!config.on?.workflow_call && !!workflow.on?.workflow_call && !!workflow.jobs?.agent &&
-      !!workflow.jobs?.detection;
-  } catch {
-    return false;
-  }
-}
-
-function layoutProblem(file, testOwners, testDirectories, paired) {
-  if (paired.some(kind => file === agentLock(kind) ||
-      (file === tests + "/workflows/agent-" + kind + ".lock.test.js" && testOwners.has(file)))) return;
+function layoutProblem(file, testOwners, testDirectories) {
   const parts = file.split("/");
   const group = parts.slice(0, 2).join("/");
   const name = parts.at(-1);
   const parent = path.posix.dirname(file);
-  const fixture = file.startsWith(fixtures + "/");
+  const fixture = file.startsWith(fixtures + "/") || group === ".github/fixtures";
   if (name === "README.md" && parent === group) return;
   if ([workflows, actions, scripts].includes(group) && (name.includes(".test.") || name.startsWith("test_") || parts.includes("fixtures"))) {
     return "keep automation tests in .github/tests and fixtures in .github/tests/fixtures";
@@ -429,7 +403,6 @@ function testLayout(root) {
 
 function audit(root = process.cwd()) {
   const files = repositoryFiles(root);
-  const paired = agentKinds.filter(kind => files.has(agentLock(kind)) && codexPair(root, kind));
   const directories = testLayout(root);
   const testDirectories = Object.values(directories);
   const testOwners = new Set();
@@ -444,7 +417,6 @@ function audit(root = process.cwd()) {
   const callers = new Map();
   const declaredActions = new Set();
   const errors = [];
-  const repository = process.env.GITHUB_REPOSITORY || "VanillaIceCube/" + path.basename(root);
   for (const name of [...files].sort()) {
     const parts = name.split("/");
     const group = parts.slice(0, 2).join("/");
@@ -454,7 +426,7 @@ function audit(root = process.cwd()) {
       errors.push(name + ": workflows and their executable helpers must be regular files");
       continue;
     }
-    const layout = layoutProblem(name, testOwners, testDirectories, paired);
+    const layout = layoutProblem(name, testOwners, testDirectories);
     if (layout) errors.push(name + ": " + layout);
     if (!isPolicyYaml(name)) continue;
     const source = fs.readFileSync(fullPath, "utf8");
@@ -468,7 +440,6 @@ function audit(root = process.cwd()) {
       errors.push(name + ": expected a YAML mapping");
       continue;
     }
-    if (group === workflows) errors.push(...checkOidc(document, name, repository));
     if (![workflows, actions].includes(group)) continue;
     if (parts.at(-1) === "action.yml") errors.push(...manifestProblems(document, name, source, files));
     const targets = new Set();
@@ -513,38 +484,12 @@ function audit(root = process.cwd()) {
   return errors.concat(missingTests.sort());
 }
 
-function compilerDiagnostic({ filepath, snippet, message }, paired = []) {
-  if (!paired.some(kind => filepath?.replaceAll("\\", "/") === agentLock(kind)) || !snippet) return false;
-  const line = snippet.split("\n", 1)[0].trim();
-  if (message.startsWith('unexpected key "cache-mode" for "job" section')) return line === "cache-mode: read";
-  if (message.startsWith('unexpected key "queue" for "concurrency" section')) return line === "queue: max";
-  const field = /^property "(workflow_ref|workflow_file_path)" is not defined in object type \{check_run_id:/.exec(message);
-  return !!field && line.endsWith("$" + "{{ job." + field[1] + " }}") &&
-    /^(JOB_WORKFLOW_REF|JOB_WORKFLOW_FILE_PATH|GH_AW_INFO_WORKFLOW_ID): /.test(line);
-}
-
 function lintWorkflows() {
   // Actionlint 1.7.12 predates these GitHub.com job fields and the Dependabot alert permission.
-  const args = [
+  execFileSync("actionlint", [
     "-ignore", '^unknown permission scope "vulnerability-alerts"',
     "-ignore", '^property "workflow_(repository|sha)" is not defined in object type \\{check_run_id: number; container:',
-  ];
-  const paired = agentKinds.filter(kind => codexPair(process.cwd(), kind));
-  if (!paired.length) return execFileSync("actionlint", args, { stdio: "inherit" });
-
-  // Run the complete lint pass. Filter only the precise generated lines that
-  // this actionlint release cannot parse. Other jobs and files stay covered.
-  const result = spawnSync("actionlint", [...args, "-format", "{{json .}}"], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 16 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
-  if (result.status === 0) return;
-  if (result.status !== 1) throw new Error("actionlint failed to complete");
-  const diagnostics = JSON.parse(result.stdout);
-  if (!Array.isArray(diagnostics) || !diagnostics.length) throw new Error("No actionlint diagnostics received");
-  const errors = diagnostics.filter(issue => !compilerDiagnostic(issue, paired));
-  if (errors.length) throw new Error(errors.map(issue =>
-    [issue.filepath, issue.line, issue.column].join(":") + ": " + issue.message).join("\n"));
+  ], { stdio: "inherit" });
 }
 
 function main(args) {
@@ -568,7 +513,7 @@ function main(args) {
   if (problems.length) throw new Error(problems.join("\n"));
 }
 
-module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, testLayout, compilerDiagnostic };
+module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, testLayout };
 if (require.main === module) {
   try {
     main(process.argv.slice(2));

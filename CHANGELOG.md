@@ -2,23 +2,6 @@
 
 All notable changes to this project are documented in this file.
 
-## 2026-12-20
-
-### Added
-
-- OIDC is limited to the agent jobs and workflow targets that need it. Changing a target triggers validation even when the job already has the permission.
-- The workflow validator recognizes each verified Agent Hub source and lock pair. A local contract check validates reusable calls across all six repositories, including literal input types, named outputs, secrets and permissions.
-- All six repositories share a Required CI policy that rejects missing jobs and checks PR repository identity before allowing skipped reviews. Infrastructure supplies Agent Hub’s lint, audit and test commands.
-
-### Changed
-
-- Run CodeQL Scan to upload results and CodeQL Alert to reconcile tickets. The shared scanner has no agent credentials or OIDC grant.
-- Reviewer, alert and board callers forward the existing persona OpenAI keys to Agent Hub.
-
-### Removed
-
-- Removed one-time permission transfers for scanners and deployment reporters. The ruleset planner stops on unknown checks instead of automatically retiring them.
-
 ## 2026-12-16
 
 ### Fixed
@@ -107,7 +90,7 @@ All notable changes to this project are documented in this file.
 
 - The [contributor guide](AGENTS.md#commit-attribution) credits Codex in commit messages after verifying that OpenAI Codex is the active agent and helped make the changes.
 - Application release checks now resolve Infrastructure's `main` once per run. Apps can synchronize shared changes without editing a commit in each manifest. [Consumer updates](deploy/README.md#update-the-source-and-its-consumers)
-- Application releases can supervise a Django feedback worker on the host. The launcher backs up and adopts existing SQLite databases, shares their journals with the web app, and starts the worker after readiness passes.
+- Application releases can supervise a Django feedback worker on the host. The launcher backs up and adopts existing SQLite databases, shares their journals with the web app, and starts the worker after readiness passes. [Worker setup](deploy/workers/)
 - Application deploys use a single SSH port for reservation, upload, and activation. The shared workflow defaults to port 22 and accepts the existing repository override.
 
 ## 2026-12-04
