@@ -47,6 +47,13 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'issues' && github.event.action == 'opened'))
     uses: VanillaIceCube/agent-hub/.github/workflows/triage-issues.yml@main
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      checks: read
+      pull-requests: read
+      id-token: write
     secrets:
       JUDEVERSE_PROJECT_TOKEN: ${{ secrets.JUDEVERSE_PROJECT_TOKEN }}
       CLERK_KENT_PRIVATE_KEY: ${{ secrets.CLERK_KENT_PRIVATE_KEY }}

@@ -14,7 +14,7 @@ const app = fs.existsSync("deploy/production/app.json");
 const owner = "VanillaIceCube/";
 const shared = (repo, file) => owner + repo + "/.github/workflows/" + file + ".yml@main";
 
-test("Required CI fails closed on unacceptable gate or reviewer results", () => {
+test("Required CI loads trusted policy with every dependency and the native PR event", t => {
   const names = ["lints", "tests", "codeql", "dependency-vulnerability", "secrets",
     "code-review", "build-review", "security-review", ...(app ? ["dependency-malware"] : [])];
   assert.equal(ci.jobs.result.name, "Required CI");
@@ -23,30 +23,27 @@ test("Required CI fails closed on unacceptable gate or reviewer results", () => 
   assert.deepEqual([...ci.jobs.result.needs].sort(), names.sort());
   assert.equal(ci.jobs["branch-rules"], undefined);
   assert.equal(ci.jobs["auto-merge"], undefined);
-  const [step] = ci.jobs.result.steps;
-  assert.equal(step.env.RESULTS, "${{ toJSON(needs) }}");
-  assert.equal(step.env.REVIEW_RESULT,
-    "${{ github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}");
-  const shell = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
-  function run(results, review = "success") {
-    return spawnSync(shell, ["-e", "-c", step.run], {
-      env: { ...process.env, RESULTS: JSON.stringify(results), REVIEW_RESULT: review }, encoding: "utf8",
-    });
-  }
-  const results = Object.fromEntries(names.map(name => [name, { result: "success" }]));
-  const pass = run(results);
-  assert.equal(pass.status, 0, pass.stderr);
-  results["security-review"].result = "skipped";
-  assert.match(run(results).stderr, /security-review: skipped \(expected success\)/);
-  for (const name of ["code-review", "build-review"]) results[name].result = "skipped";
-  assert.equal(run(results, "skipped").status, 0);
-  results.secrets = {};
-  results.codeql.result = "cancelled";
-  const failed = run(results, "skipped");
-  assert.notEqual(failed.status, 0);
-  assert.match(failed.stderr, /secrets: missing \(expected success\)/);
-  assert.match(failed.stderr, /codeql: cancelled \(expected success\)/);
-  assert.match(run({}).stderr, /PR job results are missing/);
+  const [policy, step] = ci.jobs.result.steps;
+  assert.equal(ci.jobs.result.steps.length, 2);
+  assert.equal(policy.with.repository, "VanillaIceCube/infrastructure");
+  assert.equal(policy.with.ref, "main");
+  assert.equal(policy.with["persist-credentials"], false);
+  assert.equal(step.run, "node policy/.github/scripts/require-ci.js");
+  assert.deepEqual(step.env, { RESULTS: "${{ toJSON(needs) }}" });
+  const repository = app
+    ? JSON.parse(fs.readFileSync("deploy/production/app.json", "utf8")).environment.fixed.DJANGO_FEEDBACK_REPOSITORY
+    : "VanillaIceCube/infrastructure";
+  const repo = { id: 1, full_name: repository };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "required-ci-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const event = path.join(dir, "event.json");
+  fs.writeFileSync(event, JSON.stringify({ pull_request: { base: { repo }, head: { repo } } }));
+  const results = Object.fromEntries(ci.jobs.result.needs.map(name => [name, { result: "success" }]));
+  const run = spawnSync(process.execPath, [require.resolve("../../scripts/require-ci")], {
+    env: { ...process.env, GITHUB_REPOSITORY: repository, RESULTS: JSON.stringify(results), GITHUB_EVENT_PATH: event },
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
 });
 
 test("the CodeQL result checks selected analyzers and rejects invalid scope", () => {
@@ -115,9 +112,8 @@ test("PR gates deliver independent results to the same three trusted reviewers",
   assert.deepEqual(ci.on.pull_request["branches-ignore"], ["env-prod"]);
   assert.deepEqual(Object.keys(ci.on), ["pull_request"]);
   const security = ["codeql", "dependency-vulnerability", ...(app ? ["dependency-malware"] : []), "secrets"];
-  // Apps adopt the two scan inputs independently. A caller must wire both jobs and results together.
   const code = ci.jobs["code-review"];
-  const codeGates = app && code.needs ? ["dependency-vulnerability", "dependency-malware"] : [];
+  const codeGates = app ? ["dependency-vulnerability", "dependency-malware"] : [];
   const publishFromRepository = "${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}";
   for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"]]) {
     assert.equal(ci.jobs[job].uses, app ? shared("infrastructure", file) : `./.github/workflows/${file}.yml`);
@@ -134,6 +130,11 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     assert.deepEqual(job.needs ?? [], needs);
     assert.equal(job.with.publish, publishFromRepository,
       `${id} must use the shared reviewer publication setting`);
+    assert.deepEqual(job.permissions, {
+      contents: "read", actions: "read", issues: "read", checks: "read", statuses: "read",
+      "pull-requests": "read", "id-token": "write",
+      ...(id === "security-review" ? { "security-events": "read" } : {}),
+    });
     assert.deepEqual(Object.keys(job.secrets).sort(), secrets.sort());
     for (const key of secrets) assert.equal(job.secrets[key], "${{ secrets." + key + " }}");
     const conditions = job.if.split("&&").map(part => part.trim());
@@ -147,9 +148,9 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     "${{ needs.dependency-vulnerability.outputs.vulnerability_report }}");
   if (app) {
     assert.equal(code.with.dependency_vulnerability_result,
-      code.needs ? "${{ needs.dependency-vulnerability.result }}" : undefined);
+      "${{ needs.dependency-vulnerability.result }}");
     assert.equal(code.with.dependency_malware_result,
-      code.needs ? "${{ needs.dependency-malware.result }}" : undefined);
+      "${{ needs.dependency-malware.result }}");
     for (const [id, gate] of Object.entries({
       codeql: "alert-codeql", secrets: "gate-secrets",
       "dependency-vulnerability": "gate-vulnerability", "dependency-malware": "gate-malware",
@@ -163,37 +164,33 @@ test("CodeQL can scan and update tickets independently, with a scan-only manual 
   const alerts = workflow("alert-codeql");
   const { aggregate } = alerts.jobs;
   const scan = app ? alerts.jobs.scan : alerts.jobs.changes;
-  const manual = alerts.on.workflow_dispatch.inputs.scan_only;
-  assert.equal(manual.type, "boolean");
-  assert.equal(manual.default, false);
-  assert.equal(scan.if, "github.event_name == 'schedule' || inputs.scan_only");
   assert.equal(scan.needs, undefined);
   assert.equal(ci.jobs.codeql.name, "CodeQL");
   assert.equal(ci.jobs.codeql.with.scan_only, true);
   assert.equal(ci.jobs.codeql.uses, app ? shared("infrastructure", "alert-codeql") : "./.github/workflows/alert-codeql.yml");
   if (app) {
+    const manual = alerts.on.workflow_dispatch.inputs.scan_only;
+    assert.equal(manual.type, "boolean");
     assert.equal(scan.uses, ci.jobs.codeql.uses);
-    assert.equal(scan.with.scan_only, true);
-    assert.equal(aggregate.if, "github.event_name == 'schedule' || !inputs.scan_only");
   } else {
     assert.equal(alerts.on.workflow_call.inputs.scan_only.default, true);
-    assert.equal(aggregate.if, "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only");
+    assert.equal(aggregate, undefined);
+    assert.equal(scan.if, "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || inputs.scan_only");
   }
 });
 
-test("all three feeds update tickets independently at midnight Pacific or on manual dispatch", () => {
+test("each alert feed can invoke only the shared RoboCop publisher with its own credentials", () => {
   for (const feed of ["codeql", "malware", "vulnerability"]) {
-    const alerts = workflow("alert-" + feed);
+    const alerts = workflow(!app && feed === "codeql" ? "triage-codeql" : "alert-" + feed);
     const job = alerts.jobs.aggregate;
-    const events = !app && feed === "codeql" ? ["schedule", "workflow_call", "workflow_dispatch"] : ["schedule", "workflow_dispatch"];
-    assert.deepEqual(Object.keys(alerts.on).sort(), events);
-    assert.deepEqual(alerts.on.schedule, [{ cron: "0 0 * * *", timezone: "America/Los_Angeles" }]);
+    assert.deepEqual(alerts.permissions, {});
     assert.equal(job.needs, undefined);
-    if (feed !== "codeql") assert.equal(job.if, undefined);
     assert.equal(job.uses, shared("agent-hub", "triage-security"));
-    assert.equal(job.with.feed, feed);
-    assert.deepEqual(job.permissions, { contents: "read" });
-    assert.equal(job.with.publish, true);
+    assert.deepEqual(job.permissions, { contents: "read", actions: "read", issues: "read", checks: "read", "pull-requests": "read", "id-token": "write" });
+    assert.deepEqual(job.secrets, {
+      ROBOCOP_PRIVATE_KEY: "${{ secrets.ROBOCOP_PRIVATE_KEY }}",
+      ROBOCOP_OPENAI_API_KEY: "${{ secrets.ROBOCOP_OPENAI_API_KEY }}",
+    });
   }
 });
 

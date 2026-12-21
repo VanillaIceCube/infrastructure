@@ -87,7 +87,7 @@ test("the board CLI receives the project token without Clerk Kent credentials", 
   const previous = process.env;
   t.after(() => { process.env = previous; });
   const cli = { PATH: "/bin", HOME: "/home/runner", GH_TOKEN: "project" };
-  process.env = { ...cli, CLERK_KENT_PRIVATE_KEY: "app", CLERK_KENT_OPENAI_API_KEY: "model" };
+  process.env = { ...cli, CLERK_KENT_PRIVATE_KEY: "app", CLERK_KENT_OPENAI_API_KEY: "fixture" };
   t.mock.method(require("node:child_process"), "execFileSync", (command, args, { env }) => {
     assert.equal(command, "gh");
     assert.deepEqual(env, cli);
