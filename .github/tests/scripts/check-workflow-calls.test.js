@@ -11,12 +11,12 @@ function workflows() {
       jobs: {
         review: {
           uses: "VanillaIceCube/agent-hub/.github/workflows/review.yml@main",
-          with: { publish: false }, secrets: { REVIEW_KEY: "expression" },
+          with: { publish: false }, secrets: { OPENAI_API_KEY: "expression" },
         },
       },
     }],
     ["agent-hub/review.yml", {
-      on: { workflow_call: { inputs: { publish: { type: "boolean", required: true } }, secrets: { REVIEW_KEY: { required: true } } } },
+      on: { workflow_call: { inputs: { publish: { type: "boolean", required: true } }, secrets: { OPENAI_API_KEY: { required: true } } } },
       jobs: { draft: { uses: "./.github/workflows/draft.lock.yml", permissions: { "id-token": "write" } } },
     }],
     ["agent-hub/draft.lock.yml", {
@@ -48,7 +48,7 @@ test("unknown, absent or inherited caller fields fail without reporting values",
   const { errors } = checkWorkflowCalls(files);
   assert.equal(errors.length, 3);
   assert.match(errors.join("\n"), /missing inputs.publish/);
-  assert.match(errors.join("\n"), /missing secrets.REVIEW_KEY/);
+  assert.match(errors.join("\n"), /missing secrets.OPENAI_API_KEY/);
   assert.match(errors.join("\n"), /unknown secrets.WRONG_KEY/);
   assert.doesNotMatch(errors.join("\n"), /sensitive/);
   job.secrets = "inherit";

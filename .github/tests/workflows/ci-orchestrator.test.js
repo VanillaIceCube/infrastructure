@@ -120,9 +120,9 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     assert.equal(ci.jobs[job].with.application, app);
   }
   for (const [id, file, name, needs, secrets] of [
-    ["code-review", "review-code", "AI Code Review", codeGates, ["OBI_WAN_REVIEW_KEY", "OBI_WAN_CODE_NOBI_PRIVATE_KEY"]],
-    ["build-review", "review-build", "AI Build Sheriff Review", ["lints", "tests"], ["LINT_EASTWOOD_REVIEW_KEY", "LINT_EASTWOOD_PRIVATE_KEY"]],
-    ["security-review", "review-security", "AI Security Review", security, ["ROBOCOP_REVIEW_KEY", "ROBOCOP_PRIVATE_KEY"]],
+    ["code-review", "review-code", "AI Code Review", codeGates, ["OBI_WAN_OPENAI_API_KEY", "OBI_WAN_CODE_NOBI_PRIVATE_KEY"]],
+    ["build-review", "review-build", "AI Build Sheriff Review", ["lints", "tests"], ["LINT_EASTWOOD_OPENAI_API_KEY", "LINT_EASTWOOD_PRIVATE_KEY"]],
+    ["security-review", "review-security", "AI Security Review", security, ["ROBOCOP_OPENAI_API_KEY", "ROBOCOP_PRIVATE_KEY"]],
   ]) {
     const job = ci.jobs[id];
     assert.equal(job.uses, shared("agent-hub", file));
@@ -189,7 +189,7 @@ test("each alert feed can invoke only the shared RoboCop publisher with its own 
     assert.deepEqual(job.permissions, { contents: "read", actions: "read", issues: "read", checks: "read", "pull-requests": "read", "id-token": "write" });
     assert.deepEqual(job.secrets, {
       ROBOCOP_PRIVATE_KEY: "${{ secrets.ROBOCOP_PRIVATE_KEY }}",
-      ROBOCOP_TRIAGE_KEY: "${{ secrets.ROBOCOP_TRIAGE_KEY }}",
+      ROBOCOP_OPENAI_API_KEY: "${{ secrets.ROBOCOP_OPENAI_API_KEY }}",
     });
   }
 });

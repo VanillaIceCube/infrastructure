@@ -13,7 +13,7 @@ All notable changes to this project are documented in this file.
 ### Changed
 
 - Run CodeQL Scan to upload results and CodeQL Alert to reconcile tickets. The shared scanner has no agent credentials or OIDC grant.
-- Reviewer, alert and board callers forward role-specific metering credentials to Agent Hub.
+- Reviewer, alert and board callers forward the existing persona OpenAI keys to Agent Hub.
 
 ### Removed
 
