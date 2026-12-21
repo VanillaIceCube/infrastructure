@@ -339,6 +339,23 @@ test("only the matching strict Codex source, generated workflow and test can use
   assert.match(audit(root).join("\n"), /missing .+agent-review.lock.test.js/);
   write(testFile, "");
   assert.deepEqual(audit(root), []);
+  write(tools, "x".repeat(1024 * 1024 + 1));
+  assert.match(audit(root).join("\n"), /agent-review.lock.yml: put kebab/);
+  if (fs.constants.O_NOFOLLOW !== undefined) {
+    const target = path.join(root, tools);
+    fs.unlinkSync(target);
+    fs.symlinkSync(path.basename(source), target);
+    assert.match(audit(root).join("\n"), /agent-review.lock.yml: put kebab/);
+    fs.unlinkSync(target);
+  }
+  write(tools, "Shared tools");
+  const read = fs.readFileSync;
+  const guard = t.mock.method(fs, "readFileSync", (file, ...args) => {
+    assert.notEqual(file, path.join(root, tools), "read the validated handle without reopening the path");
+    return read(file, ...args);
+  });
+  assert.deepEqual(audit(root), []);
+  guard.mock.restore();
   for (const invalid of [generated + "\n# {{#runtime-import ./review-tools.md}}", generated.replace('"strict":true', '"strict":false'), generated.replace("v4", "v1"),
     generated.replace("gh-aw-manifest", "other"), generated.replace("1.0.0", "2.0.0")]) {
     write(lock, invalid);

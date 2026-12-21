@@ -282,9 +282,24 @@ function codexPair(root, kind) {
   const codexLock = agentLock(kind);
   function read(file) {
     const target = path.join(root, file);
-    const stat = fs.lstatSync(target, { throwIfNoEntry: false });
-    if (!stat?.isFile() || stat.size > 1024 * 1024) return "";
-    return fs.readFileSync(target, "utf8").replaceAll("\r\n", "\n");
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+    let fd;
+    try {
+      fd = fs.openSync(target, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+      const stat = fs.fstatSync(fd, { bigint: true });
+      if (!stat.isFile() || stat.size > 1024 * 1024) return "";
+      // Windows lacks O_NOFOLLOW. Verify the entry still names the opened regular file.
+      if (O_NOFOLLOW === undefined) {
+        const entry = fs.lstatSync(target, { bigint: true });
+        if (!entry.isFile() || entry.dev !== stat.dev || entry.ino !== stat.ino) return "";
+      }
+      return fs.readFileSync(fd, "utf8").replaceAll("\r\n", "\n");
+    } catch (error) {
+      if (["ENOENT", "ELOOP", "EISDIR"].includes(error.code)) return "";
+      throw error;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
   }
   const lock = read(codexLock);
   const source = read(codexSource);
