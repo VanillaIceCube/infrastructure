@@ -42,7 +42,7 @@ test('gateway transport isolates credentials and rejects unauthorized deployment
     DEPLOY_HOST: 'fixture.invalid', DEPLOY_PORT: '22', DEPLOY_USER: 'operator', DEPLOY_HOST_FINGERPRINT: 'SHA256:fixture',
     GITHUB_REPOSITORY: repo, GITHUB_REF: ref, GITHUB_SHA: sha, GITHUB_EVENT_NAME: 'push',
     GITHUB_ACTOR: 'VanillaIceCube', GITHUB_TRIGGERING_ACTOR: 'VanillaIceCube',
-    GITHUB_WORKFLOW_REF: repo + '/.github/workflows/ci-deploy.yml@' + ref, GITHUB_WORKFLOW_SHA: sha,
+    GITHUB_WORKFLOW_REF: repo + '/.github/workflows/cd-deploy.yml@' + ref, GITHUB_WORKFLOW_SHA: sha,
     GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
     GATEWAY_EVIDENCE_PATH: path.join(dir, 'evidence', 'release.json'),
     FIXTURE_PROD_SHA: sha, FIXTURE_MAIN_SHA: sha, FIXTURE_COMPARE_STATUS: 'identical',
