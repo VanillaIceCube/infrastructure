@@ -1,4 +1,4 @@
-name: Deploy gateway
+name: CD · Deploy Gateway
 on:
   push:
     branches: [env-prod]

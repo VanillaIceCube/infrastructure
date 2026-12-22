@@ -1,10 +1,10 @@
-name: Test Gate
+name: Gate · Test
 
 on:
   workflow_call:
     inputs:
       application:
-        description: Run the application checks. Infrastructure selects its own checks with false.
+        description: Run application checks. With false, select Agent Hub or Infrastructure checks by repository name.
         type: boolean
         required: true
     outputs:
@@ -104,8 +104,28 @@ jobs:
             await core.summary.addHeading(process.env.TITLE, 3).addRaw(process.env.MESSAGE).write();
             process.exitCode = 1;
 
+  agent-hub:
+    name: Agent Hub tests
+    if: ${{ !inputs.application && github.event.repository.name == 'agent-hub' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .github/package.json
+      - name: Install locked dependencies
+        run: npm ci --prefix .github --ignore-scripts --no-audit --no-fund
+      - name: Test agents and shared actions
+        run: npm test --prefix .github
+
   validate:
-    if: ${{ !inputs.application }}
+    if: ${{ !inputs.application && github.event.repository.name != 'agent-hub' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -131,7 +151,7 @@ jobs:
               - '.env'
               - 'gateway/**'
               - '.gitattributes'
-              - '.github/workflows/ci-deploy.yml'
+              - '.github/workflows/cd-deploy.yml'
               - '.github/workflows/gate-test.yml'
               - '.github/workflows/ci-orchestrator.yml'
             release:
