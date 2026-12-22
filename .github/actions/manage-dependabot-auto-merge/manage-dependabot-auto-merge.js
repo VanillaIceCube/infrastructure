@@ -2,6 +2,7 @@
 
 const { treeLanguages } = require("../../scripts/set-codeql-scope");
 const requiredChecks = require("../../config/required-checks.json");
+const { requiredContexts } = require("../../scripts/plan-required-checks");
 const { spawnSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const path = require("node:path");
@@ -18,9 +19,7 @@ const codeqlChecks = {
   actions: "CodeQL / Analyze GitHub Actions",
 };
 const scopedChecks = new Set(Object.values(codeqlChecks));
-const independentChecks = [
-  ...requiredChecks.common, ...requiredChecks.infrastructure, ...requiredChecks.reviews,
-].filter(name => name !== policyContext);
+const independentChecks = requiredContexts("infrastructure").filter(name => name !== policyContext);
 
 const developmentImages = "Tests / Development image builds";
 const appChecks = [
@@ -40,14 +39,12 @@ function repositoryChecks(repo, headSha) {
   // AgentHub scans every language present at the PR head.
   if (!/^[a-f0-9]{40}$/.test(headSha)) throw new Error("Expected a full PR head SHA");
   const languages = treeLanguages(headSha);
-  const checks = ["Required CI", "Workflow lint", "Vulnerability / Vulnerability", "Secret scan / Gitleaks",
-    "CodeQL / Detect CodeQL Scope", codeqlChecks.actions, ...requiredChecks.reviews];
   const outOfScope = new Set();
   for (const language of ["python", "javascript"]) {
-    const name = codeqlChecks[language];
-    if (languages[language]) checks.push(name);
-    else outOfScope.add(name);
+    if (!languages[language]) outOfScope.add(codeqlChecks[language]);
   }
+  const checks = requiredContexts(repo)
+    .filter(name => name !== policyContext && !outOfScope.has(name));
   return { independentChecks: checks, scopedChecks: new Set(), outOfScope };
 }
 
