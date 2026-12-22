@@ -16,6 +16,8 @@ Follow FullStackTemplate’s rollout policy for shared changes. Record adoption 
 
 The applications and Infrastructure call the same lint and test gates. The required `application` input selects the jobs. The application callers pass `true`, and Infrastructure passes `false`. Forks inherit their repository’s setting. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
 
+During the reviewer rollout, new callers can use [gate-codeql.yml](../.github/workflows/gate-codeql.yml) for scans and the [secret gate](../.github/workflows/gate-secrets.yml) for filtered rule IDs and locations. Agent Hub can select its lint and test jobs with `application: false`. Keep the existing scanner entry point, lint and test outputs, and project action available until their callers move.
+
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
 | Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Runs frontend and backend lint for changed paths. Returns each status and a bounded log. Auto-fix requires an eligible same-repository branch at the event head. |

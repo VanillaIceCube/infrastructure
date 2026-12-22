@@ -177,17 +177,16 @@ test("CodeQL writes follow only the unchanged scanner while the original caller 
   const read = file => fs.readFileSync(path.join(__dirname, "../../..", file), "utf8");
   // Frozen before the split at 662f01d1. Keep the baseline independent of both proposed files.
   const previous = read(".github/tests/fixtures/alert-codeql-before-split.yml");
-  const proposed = read(".github/tests/fixtures/gate-codeql-proposed.yml");
   const before = new Map([[alert, previous]]);
-  const after = new Map([[gate, proposed], [alert, read(alert)]]);
+  const after = new Map([[gate, read(gate)], [alert, read(alert)]]);
   const migrate = (repo = "infrastructure") => workflowMigrations(before, after, value => value, "VanillaIceCube/" + repo);
   assert.deepEqual([...migrate().keys()], [gate]);
-  assert.deepEqual(changedGrants(migrate().get(gate), proposed, gate, "VanillaIceCube/infrastructure"), []);
+  assert.deepEqual(changedGrants(migrate().get(gate), read(gate), gate, "VanillaIceCube/infrastructure"), []);
   assert.equal(migrate("notoli").size, 0);
   for (const change of [
-    proposed.replace("actions/checkout", "other/checkout"),
-    proposed.replace("contents: read", "contents: write"),
-    proposed.replace("needs.changes.outputs.python", "true"),
+    read(gate).replace("actions/checkout", "other/checkout"),
+    read(gate).replace("contents: read", "contents: write"),
+    read(gate).replace("needs.changes.outputs.python", "true"),
   ]) {
     after.set(gate, change);
     assert.equal(migrate().size, 0);

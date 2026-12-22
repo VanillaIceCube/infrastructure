@@ -4,7 +4,7 @@
 
 Infrastructure owns JudeVerse’s shared Nginx gateway, the release engine, and the CI gates used by FullStackTemplate, Notoli, MacroMapper and Mera Mera no Mi Chest. Each application owns its services, data, credentials, production Compose file and readiness policy. AgentHub owns the AI reviewers, issue triage and the workflows that turn security alerts into issues.
 
-Each repository owns its `triage-project.yml` triggers and credentials. Infrastructure’s [workflow](../.github/workflows/triage-project.yml) adds opened and reopened issues to the board. It forwards only new issues and manual requests by number to Agent Hub. Clerk Kent decides whether to classify a report, skip it or verify a generated parent. Infrastructure’s [board helper](../.github/actions/judeverse-project/judeverse-project.js) takes an issue ID, preserves an existing lane and can check it against the native status. [Project intake setup](SETUP.md#judeverse-project-intake) · [Triggers and recovery](WORKFLOWS.md#new-github-issues)
+Each repository owns its `triage-project.yml` triggers and credentials. Infrastructure’s [workflow](../.github/workflows/triage-project.yml) adds opened and reopened issues to the board. It forwards only new issues and manual requests by number to Agent Hub. Clerk Kent decides whether to classify a report, skip it or verify a generated parent. Infrastructure’s [board helper](../.github/scripts/judeverse-project.js) takes an issue ID, preserves an existing lane and can check it against the native status. [Project intake setup](SETUP.md#judeverse-project-intake) · [Triggers and recovery](WORKFLOWS.md#new-github-issues)
 
 <a id="repository-root"></a>
 

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## 2026-12-21
 
+### Added
+
+- Callers can adopt the reusable CodeQL gate, filtered Gitleaks locations and Agent Hub lint and test jobs independently. The existing scanner, gate outputs and issue intake remain available during migration.
+
 ### Changed
 
 - The workflow permission audit can now verify an unchanged CodeQL scanner split and exact deployment workflow renames against the trusted base. New write grants still fail validation.
