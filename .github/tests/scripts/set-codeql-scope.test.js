@@ -8,7 +8,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 test('workflow executes accurate PR scope and full push/schedule/manual scope', () => {
-  const workflow = fs.readFileSync(path.join(__dirname, '../../workflows/alert-codeql.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const workflow = fs.readFileSync(path.join(__dirname, '../../workflows/gate-codeql.yml'), 'utf8').replaceAll('\r\n', '\n');
   assert.match(workflow, /- name: Set analysis scope[\s\S]*?run: node \.github\/scripts\/set-codeql-scope\.js/);
   const script = path.join(__dirname, '../../scripts/set-codeql-scope.js');
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'codeql-scope-'));

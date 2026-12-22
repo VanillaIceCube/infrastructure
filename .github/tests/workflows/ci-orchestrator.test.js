@@ -14,9 +14,21 @@ const app = fs.existsSync("deploy/production/app.json");
 const owner = "VanillaIceCube/";
 const shared = (repo, file) => owner + repo + "/.github/workflows/" + file + ".yml@main";
 
+test("CI and CD follow-ups subscribe to their own workflow titles", () => {
+  assert.equal(ci.name, "CI · Orchestrator");
+  const merge = workflow("ci-auto-merge");
+  assert.equal(merge.name, "CI · Dependabot Auto Merge");
+  assert.deepEqual(merge.on.workflow_run.workflows, [ci.name]);
+  const deploy = workflow("cd-deploy");
+  const report = workflow("cd-record-deployment");
+  assert.equal(deploy.name, app ? "CD · Deploy" : "CD · Deploy Gateway");
+  assert.equal(report.name, "CD · Record Deployment");
+  assert.deepEqual(report.on.workflow_run.workflows, [deploy.name]);
+});
+
 test("Required CI fails closed on unacceptable gate or reviewer results", () => {
   const names = ["lints", "tests", "codeql", "dependency-vulnerability", "secrets",
-    "code-review", "build-review", "security-review", ...(app ? ["dependency-malware"] : [])];
+    "code-review", "build-review", "security-review", "dependency-malware"];
   assert.equal(ci.jobs.result.name, "Required CI");
   assert.equal(ci.jobs.result.if, "always()");
   assert.deepEqual(ci.jobs.result.permissions, {});
@@ -40,17 +52,19 @@ test("Required CI fails closed on unacceptable gate or reviewer results", () => 
   assert.match(run(results).stderr, /security-review: skipped \(expected success\)/);
   for (const name of ["code-review", "build-review"]) results[name].result = "skipped";
   assert.equal(run(results, "skipped").status, 0);
+  results["dependency-malware"].result = "failure";
   results.secrets = {};
   results.codeql.result = "cancelled";
   const failed = run(results, "skipped");
   assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /dependency-malware: failure/);
   assert.match(failed.stderr, /secrets: missing \(expected success\)/);
   assert.match(failed.stderr, /codeql: cancelled \(expected success\)/);
   assert.match(run({}).stderr, /PR job results are missing/);
 });
 
 test("the CodeQL result checks selected analyzers and rejects invalid scope", () => {
-  const provider = path.join(__dirname, "../../workflows/alert-codeql.yml");
+  const provider = path.join(__dirname, "../../workflows/gate-codeql.yml");
   const [step] = YAML.parse(fs.readFileSync(provider, "utf8")).jobs.results.steps;
   const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
   const inputs = {
@@ -80,7 +94,7 @@ test("the CodeQL result checks selected analyzers and rejects invalid scope", ()
 });
 
 test("the Actions upload omits only accepted shared workflow findings", t => {
-  const file = path.join(__dirname, "../../workflows/alert-codeql.yml");
+  const file = path.join(__dirname, "../../workflows/gate-codeql.yml");
   const steps = YAML.parse(fs.readFileSync(file, "utf8")).jobs["analyze-actions"].steps;
   const [analyze, filter, upload] = steps.slice(-3);
   assert.equal(analyze.with.upload, "failure-only");
@@ -114,85 +128,80 @@ test("PR gates deliver independent results to the same three trusted reviewers",
   assert.deepEqual(ci.on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review"]);
   assert.deepEqual(ci.on.pull_request["branches-ignore"], ["env-prod"]);
   assert.deepEqual(Object.keys(ci.on), ["pull_request"]);
-  const security = ["codeql", "dependency-vulnerability", ...(app ? ["dependency-malware"] : []), "secrets"];
-  // Apps adopt the two scan inputs independently. A caller must wire both jobs and results together.
+  const security = ["codeql", "dependency-vulnerability", "dependency-malware", "secrets"];
   const code = ci.jobs["code-review"];
-  const codeGates = app && code.needs ? ["dependency-vulnerability", "dependency-malware"] : [];
+  const gates = ["lints", "tests", ...security];
   const publishFromRepository = "${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}";
   for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"]]) {
     assert.equal(ci.jobs[job].uses, app ? shared("infrastructure", file) : `./.github/workflows/${file}.yml`);
     assert.equal(ci.jobs[job].with.application, app);
   }
-  for (const [id, file, name, needs, secrets] of [
-    ["code-review", "review-code", "AI Code Review", codeGates, ["OBI_WAN_OPENAI_API_KEY", "OBI_WAN_CODE_NOBI_PRIVATE_KEY"]],
-    ["build-review", "review-build", "AI Build Sheriff Review", ["lints", "tests"], ["LINT_EASTWOOD_OPENAI_API_KEY", "LINT_EASTWOOD_PRIVATE_KEY"]],
-    ["security-review", "review-security", "AI Security Review", security, ["ROBOCOP_OPENAI_API_KEY", "ROBOCOP_PRIVATE_KEY"]],
+  for (const [id, file, name, secrets] of [
+    ["code-review", "review-code", "AI Code Review", ["OBI_WAN_OPENAI_API_KEY", "OBI_WAN_CODE_NOBI_PRIVATE_KEY"]],
+    ["build-review", "review-build", "AI Build Sheriff Review", ["LINT_EASTWOOD_OPENAI_API_KEY", "LINT_EASTWOOD_PRIVATE_KEY"]],
+    ["security-review", "review-security", "AI Security Review", ["ROBOCOP_OPENAI_API_KEY", "ROBOCOP_PRIVATE_KEY"]],
   ]) {
     const job = ci.jobs[id];
     assert.equal(job.uses, shared("agent-hub", file));
     assert.equal(job.name, name);
-    assert.deepEqual(job.needs ?? [], needs);
+    assert.equal(job.permissions.actions, "read");
+    assert.equal(job.permissions["security-events"], "read");
+    assert.deepEqual(job.needs, gates);
+    assert.deepEqual(job.with, code.with);
+    assert.deepEqual(job.permissions, code.permissions);
     assert.equal(job.with.publish, publishFromRepository,
       `${id} must use the shared reviewer publication setting`);
     assert.deepEqual(Object.keys(job.secrets).sort(), secrets.sort());
     for (const key of secrets) assert.equal(job.secrets[key], "${{ secrets." + key + " }}");
     const conditions = job.if.split("&&").map(part => part.trim());
     assert.ok(conditions.includes("github.event.pull_request.head.repo.full_name == github.repository"));
-    assert.equal(conditions.includes("always()"), needs.length > 0);
+    assert.equal(conditions.includes("always()"), true);
     assert.ok(conditions.every(part => ["always()", "github.event_name == 'pull_request'",
       "github.event.pull_request.head.repo.full_name == github.repository"].includes(part)));
     assert.ok(!job["continue-on-error"]);
   }
   assert.equal(ci.jobs["security-review"].with.dependency_vulnerability_report,
     "${{ needs.dependency-vulnerability.outputs.vulnerability_report }}");
-  if (app) {
-    assert.equal(code.with.dependency_vulnerability_result,
-      code.needs ? "${{ needs.dependency-vulnerability.result }}" : undefined);
-    assert.equal(code.with.dependency_malware_result,
-      code.needs ? "${{ needs.dependency-malware.result }}" : undefined);
-    for (const [id, gate] of Object.entries({
-      codeql: "alert-codeql", secrets: "gate-secrets",
-      "dependency-vulnerability": "gate-vulnerability", "dependency-malware": "gate-malware",
-    })) assert.equal(ci.jobs[id].uses, shared("infrastructure", gate));
-    assert.equal(ci.jobs["security-review"].with.dependency_malware_report,
-      "${{ needs.dependency-malware.outputs.malware_report }}");
+  assert.equal(code.with.dependency_vulnerability_result, "${{ needs.dependency-vulnerability.result }}");
+  assert.equal(code.with.dependency_malware_result, "${{ needs.dependency-malware.result }}");
+  assert.equal(code.with.dependency_malware_report, "${{ needs.dependency-malware.outputs.malware_report }}");
+  for (const [id, gate] of Object.entries({
+    codeql: "gate-codeql", secrets: "gate-secrets",
+    "dependency-vulnerability": "gate-vulnerability", "dependency-malware": "gate-malware",
+  })) {
+    assert.equal(ci.jobs[id].uses, app ? shared("infrastructure", gate) : "./.github/workflows/" + gate + ".yml");
   }
 });
 
 test("CodeQL can scan and update tickets independently, with a scan-only manual option", () => {
   const alerts = workflow("alert-codeql");
   const { aggregate } = alerts.jobs;
-  const scan = app ? alerts.jobs.scan : alerts.jobs.changes;
+  const scan = alerts.jobs.scan;
   const manual = alerts.on.workflow_dispatch.inputs.scan_only;
   assert.equal(manual.type, "boolean");
   assert.equal(manual.default, false);
   assert.equal(scan.if, "github.event_name == 'schedule' || inputs.scan_only");
   assert.equal(scan.needs, undefined);
   assert.equal(ci.jobs.codeql.name, "CodeQL");
-  assert.equal(ci.jobs.codeql.with.scan_only, true);
-  assert.equal(ci.jobs.codeql.uses, app ? shared("infrastructure", "alert-codeql") : "./.github/workflows/alert-codeql.yml");
-  if (app) {
-    assert.equal(scan.uses, ci.jobs.codeql.uses);
-    assert.equal(scan.with.scan_only, true);
-    assert.equal(aggregate.if, "github.event_name == 'schedule' || !inputs.scan_only");
-  } else {
-    assert.equal(alerts.on.workflow_call.inputs.scan_only.default, true);
-    assert.equal(aggregate.if, "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only");
-  }
+  assert.equal(ci.jobs.codeql.with, undefined);
+  assert.equal(ci.jobs.codeql.uses, app ? shared("infrastructure", "gate-codeql") : "./.github/workflows/gate-codeql.yml");
+  assert.equal(scan.uses, ci.jobs.codeql.uses);
+  assert.equal(scan.with, undefined);
+  assert.equal(aggregate.if, "github.event_name == 'schedule' || !inputs.scan_only");
 });
 
 test("all three feeds update tickets independently at midnight Pacific or on manual dispatch", () => {
   for (const feed of ["codeql", "malware", "vulnerability"]) {
     const alerts = workflow("alert-" + feed);
     const job = alerts.jobs.aggregate;
-    const events = !app && feed === "codeql" ? ["schedule", "workflow_call", "workflow_dispatch"] : ["schedule", "workflow_dispatch"];
+    const events = ["schedule", "workflow_dispatch"];
     assert.deepEqual(Object.keys(alerts.on).sort(), events);
     assert.deepEqual(alerts.on.schedule, [{ cron: "0 0 * * *", timezone: "America/Los_Angeles" }]);
     assert.equal(job.needs, undefined);
     if (feed !== "codeql") assert.equal(job.if, undefined);
     assert.equal(job.uses, shared("agent-hub", "triage-security"));
     assert.equal(job.with.feed, feed);
-    assert.deepEqual(job.permissions, { contents: "read" });
+    assert.deepEqual(job.permissions, ci.jobs["code-review"].permissions);
     assert.equal(job.with.publish, true);
   }
 });
