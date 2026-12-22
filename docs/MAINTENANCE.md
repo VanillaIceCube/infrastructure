@@ -8,7 +8,7 @@
 
 Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns PR reviews, issue classification and security alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
 
-The [CI orchestrator](../.github/workflows/ci-orchestrator.yml) calls each reviewer directly. All three jobs wait for the same applicable checks and receive identical gate results and filtered reports. Match the repository read permissions on all review and AI triage callers. Keep each publisher’s credentials separate. Agent Hub owns [evidence collection and dry runs](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md#codex-reviews).
+The [CI orchestrator](../.github/workflows/ci-orchestrator.yml) calls each reviewer directly. All three jobs wait for the same applicable checks and receive identical gate results and filtered reports. Match the repository read permissions on all review and AI triage callers. Keep each publisher’s credentials separate. Agent Hub owns [evidence collection and dry runs](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md#ai-reviews).
 
 Follow FullStackTemplate’s rollout policy for shared changes. Record adoption or an owner-approved deferral for each affected repo before closing the parent ticket. Gateway and host changes also require Infrastructure’s own review and authorization. [Shared ownership and rollout](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#scope-and-ownership) · [Main-first releases](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#main-first-releases)
 
@@ -16,7 +16,7 @@ Follow FullStackTemplate’s rollout policy for shared changes. Record adoption 
 
 ## 🔗 Shared CI for applications
 
-All six repositories call the same lint and test gates. Applications pass `application: true`. Infrastructure and Agent Hub pass `false`. For those callers, the gates use the base repository name to select the suite. Agent Hub runs workflow lint and permission audits separately from its Node.js tests. Infrastructure runs its own lint, gateway, release and automation checks. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
+All six repositories call the same lint and test gates. Applications pass `application: true`. Infrastructure and Agent Hub pass `false`. For those callers, the gates use the base repository name to select the suite. Agent Hub runs workflow lint and permission audits separately from its Node.js tests. Its test job reads the Node version and installs dependencies from the Agent Hub repository root. The lint job uses Infrastructure’s own tools under `.github/`. Infrastructure runs its own lint, gateway, release and automation checks. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
 
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ All six repositories call the same lint and test gates. Applications pass `appli
 | Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Requires the caller’s applicable test suites to pass. Reviewers use the job result, logs and failure artifacts. |
 | CodeQL | [gate-codeql.yml](../.github/workflows/gate-codeql.yml) | Selects Python, JavaScript/TypeScript and Actions analysis. Returns the scope decision and language flags. |
 | Vulnerability | [gate-vulnerability.yml](../.github/workflows/gate-vulnerability.yml) | Runs Dependency Review and returns a bounded report. A failed scanner still fails the gate. |
-| Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Loads the scanner and dependency manifests from the Infrastructure workflow commit. Fetches the caller’s exact base and head into a separate bare Git repository and reads their npm and Python lockfiles as data. Requires only `contents: read`. |
+| Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Loads the scanner and dependency manifests from the Infrastructure workflow commit. Fetches the caller’s exact base and head into a separate bare Git repository and reads their npm and Python lockfiles as data. The Agent Hub root package requires a matching lockfile. Requires only `contents: read`. |
 | Secret scan | [gate-secrets.yml](../.github/workflows/gate-secrets.yml) | Runs Gitleaks against the caller’s history. |
 | Dependabot follow-up | [ci-auto-merge.yml](../.github/workflows/ci-auto-merge.yml) | Validates a successful CI run, its PR head, independent checks, reviews and branch policy before requesting native auto-merge. The caller owns the `workflow_run` trigger and permissions. |
 
