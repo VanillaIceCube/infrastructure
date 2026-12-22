@@ -17,7 +17,8 @@
   ],
   "infrastructure": [
     "Lints / Infrastructure lint",
-    "Tests / validate"
+    "Tests / validate",
+    "Malware / Malware"
   ],
   "agent-hub": [
     "Workflow lint"

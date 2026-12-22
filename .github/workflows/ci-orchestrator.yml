@@ -28,9 +28,7 @@ jobs:
       pull-requests: read
   codeql:
     name: CodeQL
-    uses: ./.github/workflows/alert-codeql.yml
-    with:
-      scan_only: true
+    uses: ./.github/workflows/gate-codeql.yml
     permissions:
       actions: read
       contents: read
@@ -42,60 +40,36 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+  dependency-malware:
+    name: Malware
+    uses: ./.github/workflows/gate-malware.yml
+    permissions:
+      contents: read
   secrets:
     name: Secret scan
     uses: ./.github/workflows/gate-secrets.yml
   code-review:
     name: AI Code Review
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-code.yml@main
-    with:
-      publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      deployments: read
+      issues: read
+      pull-requests: read
+      security-events: read
+      statuses: read
+      vulnerability-alerts: read
     secrets:
       OBI_WAN_OPENAI_API_KEY: ${{ secrets.OBI_WAN_OPENAI_API_KEY }}
       OBI_WAN_CODE_NOBI_PRIVATE_KEY: ${{ secrets.OBI_WAN_CODE_NOBI_PRIVATE_KEY }}
-    permissions:
-      statuses: read
-      checks: read
-      contents: read
-      pull-requests: read
-  build-review:
-    name: AI Build Sheriff Review
-    needs: [lints, tests]
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
-    uses: VanillaIceCube/agent-hub/.github/workflows/review-build.yml@main
-    secrets:
-      LINT_EASTWOOD_OPENAI_API_KEY: ${{ secrets.LINT_EASTWOOD_OPENAI_API_KEY }}
-      LINT_EASTWOOD_PRIVATE_KEY: ${{ secrets.LINT_EASTWOOD_PRIVATE_KEY }}
-    permissions:
-      statuses: read
-      checks: read
-      contents: read
-      pull-requests: read
     with:
       publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
       lint_result: ${{ needs.lints.result }}
       test_result: ${{ needs.tests.result }}
-      lint_evidence: ${{ toJSON(needs.lints.outputs) }}
-      test_evidence: ${{ toJSON(needs.tests.outputs) }}
-
-  security-review:
-    name: AI Security Review
-    needs: [codeql, dependency-vulnerability, secrets]
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
-    uses: VanillaIceCube/agent-hub/.github/workflows/review-security.yml@main
-    secrets:
-      ROBOCOP_OPENAI_API_KEY: ${{ secrets.ROBOCOP_OPENAI_API_KEY }}
-      ROBOCOP_PRIVATE_KEY: ${{ secrets.ROBOCOP_PRIVATE_KEY }}
-    permissions:
-      statuses: read
-      actions: read
-      checks: read
-      contents: read
-      pull-requests: read
-      security-events: read
-    with:
-      publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
       codeql_result: ${{ needs.codeql.result }}
       codeql_scope_status: ${{ needs.codeql.outputs.scope_status }}
       codeql_scope_python: ${{ needs.codeql.outputs.scope_python }}
@@ -103,10 +77,82 @@ jobs:
       codeql_scope_actions: ${{ needs.codeql.outputs.scope_actions }}
       dependency_vulnerability_result: ${{ needs.dependency-vulnerability.result }}
       dependency_vulnerability_report: ${{ needs.dependency-vulnerability.outputs.vulnerability_report }}
+      dependency_malware_result: ${{ needs.dependency-malware.result }}
+      dependency_malware_report: ${{ needs.dependency-malware.outputs.malware_report }}
       secret_scan_result: ${{ needs.secrets.result }}
+      secret_scan_report: ${{ needs.secrets.outputs.report }}
+
+  build-review:
+    name: AI Build Sheriff Review
+    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    uses: VanillaIceCube/agent-hub/.github/workflows/review-build.yml@main
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      deployments: read
+      issues: read
+      pull-requests: read
+      security-events: read
+      statuses: read
+      vulnerability-alerts: read
+    secrets:
+      LINT_EASTWOOD_OPENAI_API_KEY: ${{ secrets.LINT_EASTWOOD_OPENAI_API_KEY }}
+      LINT_EASTWOOD_PRIVATE_KEY: ${{ secrets.LINT_EASTWOOD_PRIVATE_KEY }}
+    with:
+      publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
+      lint_result: ${{ needs.lints.result }}
+      test_result: ${{ needs.tests.result }}
+      codeql_result: ${{ needs.codeql.result }}
+      codeql_scope_status: ${{ needs.codeql.outputs.scope_status }}
+      codeql_scope_python: ${{ needs.codeql.outputs.scope_python }}
+      codeql_scope_javascript: ${{ needs.codeql.outputs.scope_javascript }}
+      codeql_scope_actions: ${{ needs.codeql.outputs.scope_actions }}
+      dependency_vulnerability_result: ${{ needs.dependency-vulnerability.result }}
+      dependency_vulnerability_report: ${{ needs.dependency-vulnerability.outputs.vulnerability_report }}
+      dependency_malware_result: ${{ needs.dependency-malware.result }}
+      dependency_malware_report: ${{ needs.dependency-malware.outputs.malware_report }}
+      secret_scan_result: ${{ needs.secrets.result }}
+      secret_scan_report: ${{ needs.secrets.outputs.report }}
+
+  security-review:
+    name: AI Security Review
+    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    uses: VanillaIceCube/agent-hub/.github/workflows/review-security.yml@main
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      deployments: read
+      issues: read
+      pull-requests: read
+      security-events: read
+      statuses: read
+      vulnerability-alerts: read
+    secrets:
+      ROBOCOP_OPENAI_API_KEY: ${{ secrets.ROBOCOP_OPENAI_API_KEY }}
+      ROBOCOP_PRIVATE_KEY: ${{ secrets.ROBOCOP_PRIVATE_KEY }}
+    with:
+      publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
+      lint_result: ${{ needs.lints.result }}
+      test_result: ${{ needs.tests.result }}
+      codeql_result: ${{ needs.codeql.result }}
+      codeql_scope_status: ${{ needs.codeql.outputs.scope_status }}
+      codeql_scope_python: ${{ needs.codeql.outputs.scope_python }}
+      codeql_scope_javascript: ${{ needs.codeql.outputs.scope_javascript }}
+      codeql_scope_actions: ${{ needs.codeql.outputs.scope_actions }}
+      dependency_vulnerability_result: ${{ needs.dependency-vulnerability.result }}
+      dependency_vulnerability_report: ${{ needs.dependency-vulnerability.outputs.vulnerability_report }}
+      dependency_malware_result: ${{ needs.dependency-malware.result }}
+      dependency_malware_report: ${{ needs.dependency-malware.outputs.malware_report }}
+      secret_scan_result: ${{ needs.secrets.result }}
+      secret_scan_report: ${{ needs.secrets.outputs.report }}
+
   result:
     name: Required CI
-    needs: [lints, tests, codeql, dependency-vulnerability, secrets, code-review, build-review, security-review]
+    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets, code-review, build-review, security-review]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}

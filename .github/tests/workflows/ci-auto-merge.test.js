@@ -8,7 +8,7 @@ const YAML = require("yaml");
 
 test("the privileged workflow gives the policy only the trusted checkouts and configured reviewers", () => {
   const workflow = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-auto-merge.yml"), "utf8"));
-  assert.deepEqual(workflow.on.workflow_run, { workflows: ["CI"], types: ["completed"] });
+  assert.deepEqual(workflow.on.workflow_run, { workflows: ["CI", "CI · Orchestrator"], types: ["completed"] });
   assert.deepEqual(Object.keys(workflow.on).sort(), ["workflow_call", "workflow_run"]);
   const job = workflow.jobs["dependabot-auto-merge"];
   assert.match(job.if, /github.event.workflow_run.conclusion == 'success'/);
@@ -38,6 +38,7 @@ test("the privileged workflow gives the policy only the trusted checkouts and co
   const ci = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-orchestrator.yml"), "utf8"));
   assert.doesNotMatch(JSON.stringify(ci), /ci-auto-merge.yml/);
   assert.deepEqual(ci.jobs.result.needs, [
-    "lints", "tests", "codeql", "dependency-vulnerability", "secrets", "code-review", "build-review", "security-review",
+    "lints", "tests", "codeql", "dependency-vulnerability", "dependency-malware", "secrets",
+    "code-review", "build-review", "security-review",
   ]);
 });
