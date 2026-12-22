@@ -1,6 +1,5 @@
 "use strict";
 
-const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { parseArgs } = require("node:util");
@@ -43,48 +42,27 @@ function summarize(lines) {
 
 function saveArtifact(source, text) {
   const { dir, name } = path.parse(source);
-  const cap = 512 * 1024;
+  const limit = 1024 * 1024;
   let data = Buffer.from(text, "utf8");
-  if (data.length > 2 * cap) {
-    const marker = Buffer.from("\n... artifact truncated; complete output is in the job log ...\n");
-    data = Buffer.concat([data.subarray(0, cap), marker, data.subarray(-cap)]);
+  if (data.length > limit) {
+    // Preserve failures from the middle of long logs alongside their beginning and end.
+    const summary = Buffer.from("\n... truncated log, selected diagnostics follow ...\n" +
+      summarize(splitLines(text)) + "\n... log tail ...\n");
+    const side = Math.floor((limit - summary.length) / 2);
+    data = Buffer.concat([data.subarray(0, side), summary, data.subarray(-side)]);
   }
   fs.writeFileSync(path.join(dir, `${name}.bounded.txt`), data);
 }
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: {
-    "exit-code": { type: "string" },
-    "summary-lines": { type: "string" },
-    "tail-lines": { type: "string" },
-  },
+  options: { "exit-code": { type: "string" } },
 });
 if (positionals.length !== 1) throw new Error("Expected a source log path");
-if (values["summary-lines"] !== undefined && values["tail-lines"] !== undefined) {
-  throw new Error("Use only one of --summary-lines or --tail-lines");
-}
-for (const key of ["summary-lines", "tail-lines"]) {
-  if (values[key] !== undefined && !/^[+-]?\d+$/.test(values[key])) throw new Error(`--${key} requires an integer`);
-}
-
 const [source] = positionals;
-const tailLines = Number(values["tail-lines"]);
-const summaryLines = Number(values["summary-lines"]);
-const missing = tailLines ? "No lint output captured." : "No check output was produced.";
-const text = fs.existsSync(source) ? fs.readFileSync(source, "utf8").replace(/\r\n?/g, "\n") : missing;
-const lines = splitLines(text);
-let content;
-if (tailLines) {
-  content = lines.slice(-tailLines).join("\n");
-} else {
-  content = summarize(lines);
-  if (summaryLines) content = splitLines(content).slice(-summaryLines).join("\n");
-  saveArtifact(source, text);
+const text = fs.existsSync(source) ? fs.readFileSync(source, "utf8") : "No check output was produced.";
+saveArtifact(source, text.replace(/\r\n?/g, "\n"));
+if (values["exit-code"] !== undefined) {
+  const status = values["exit-code"] === "0" ? "success" : "failure";
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, "status=" + status + "\n");
 }
-
-const output = [];
-if (values["exit-code"] !== undefined) output.push(`status=${values["exit-code"] === "0" ? "success" : "failure"}`);
-const delimiter = `LOG_${randomUUID().replaceAll("-", "")}`;
-output.push(`log<<${delimiter}`, content, delimiter, "");
-fs.appendFileSync(process.env.GITHUB_OUTPUT, output.join("\n"));

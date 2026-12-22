@@ -20,8 +20,8 @@ All six repositories call the same lint and test gates. Applications pass `appli
 
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
-| Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Runs frontend and backend lint for changed paths. Returns each status and a bounded log. Auto-fix requires an eligible same-repository branch at the event head. |
-| Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Runs the caller’s test suites and returns evidence for the build reviewer. |
+| Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Requires every applicable lint check to pass. Auto-fix requires an eligible same-repository branch at the event head. |
+| Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Requires the caller’s applicable test suites to pass. Reviewers use the job result, logs and failure artifacts. |
 | CodeQL | [gate-codeql.yml](../.github/workflows/gate-codeql.yml) | Selects Python, JavaScript/TypeScript and Actions analysis. Returns the scope decision and language flags. |
 | Vulnerability | [gate-vulnerability.yml](../.github/workflows/gate-vulnerability.yml) | Runs Dependency Review and returns a bounded report. A failed scanner still fails the gate. |
 | Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Loads the scanner and dependency manifests from the Infrastructure workflow commit. Fetches the caller’s exact base and head into a separate bare Git repository and reads their npm and Python lockfiles as data. Requires only `contents: read`. |
@@ -129,7 +129,7 @@ CodeQL queries the configured languages. Dependency Review and malware advisorie
 | Action | What it does |
 | --- | --- |
 | [detect-lint-fixes](../.github/actions/detect-lint-fixes/action.yml) | Checks the app checkout for tracked changes before the workflow grants the lint bot access. |
-| [run-app-checks](../.github/actions/run-app-checks/action.yml) | Runs one app lint or test command and returns the status and bounded log. The workflow requires a successful result. |
+| [run-app-checks](../.github/actions/run-app-checks/action.yml) | Runs one app lint or test command, saves bounded diagnostics and returns its status. The workflow requires a successful result. |
 | [report-test-result](../.github/actions/report-test-result/action.yml) | Reports each Infrastructure suite as successful, failed or out of scope. |
 | [manage-dependabot-auto-merge](../.github/actions/manage-dependabot-auto-merge/action.yml) | Holds the check on the verified PR head, compares grants, checks eligible updates and completes the original check. |
 | [record-deployment](../.github/actions/record-deployment/action.yml) | Verifies deployment evidence before writing the outcome to the caller’s GitHub deployment history. |

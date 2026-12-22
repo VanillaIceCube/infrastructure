@@ -1,5 +1,5 @@
 name: Run application checks
-description: Run one lint or test suite and return its result and bounded diagnostics.
+description: Run one lint or test suite, report its status and save bounded diagnostics.
 inputs:
   check:
     description: The application lint or test command to run.
@@ -11,9 +11,6 @@ outputs:
   status:
     description: Success or failure of the command, including pipeline errors.
     value: ${{ steps.summary.outputs.status }}
-  log:
-    description: Bounded evidence for the build reviewer.
-    value: ${{ steps.summary.outputs.log }}
 runs:
   using: composite
   steps:
@@ -29,9 +26,5 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working_directory }}
       env:
-        CHECK: ${{ inputs.check }}
         EXIT_CODE: ${{ steps.check.outcome == 'success' && '0' || '1' }}
-      run: |
-        args=(check_output.txt --exit-code "$EXIT_CODE")
-        if [[ "$CHECK" == lint-* ]]; then args+=(--tail-lines 200); fi
-        node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" "${args[@]}"
+      run: node "$GITHUB_WORKSPACE/.github/scripts/summarize-check-log.js" check_output.txt --exit-code "$EXIT_CODE"

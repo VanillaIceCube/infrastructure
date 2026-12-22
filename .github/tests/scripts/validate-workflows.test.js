@@ -175,18 +175,9 @@ test("CodeQL writes follow the unchanged scanner and its exact local caller", ()
   const gate = ".github/workflows/gate-codeql.yml";
   const alert = ".github/workflows/alert-codeql.yml";
   const read = file => fs.readFileSync(path.join(__dirname, "../../..", file), "utf8");
-  const scanner = YAML.parse(read(gate));
-  const wrapper = YAML.parse(read(alert));
-  // The combined workflow on main predates the shared reviewer read permissions.
-  const previous = {
-    on: { ...wrapper.on, ...scanner.on }, permissions: {},
-    jobs: { ...scanner.jobs, aggregate: { ...wrapper.jobs.aggregate, permissions: { contents: "read" } } },
-  };
-  previous.on.workflow_call.inputs.scan_only = { type: "boolean", default: true };
-  previous.jobs.changes.if = wrapper.jobs.scan.if;
-  previous.jobs.results.if += " && inputs.scan_only";
-  previous.jobs.aggregate.if = "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only";
-  const before = new Map([[alert, YAML.stringify(previous)]]);
+  // Frozen before the split at 662f01d1. Keep the baseline independent of both proposed files.
+  const previous = read(".github/tests/fixtures/alert-codeql-before-split.yml");
+  const before = new Map([[alert, previous]]);
   const after = new Map([[gate, read(gate)], [alert, read(alert)]]);
   const migrate = (repo = "infrastructure") => workflowMigrations(before, after, value => value, "VanillaIceCube/" + repo);
   assert.deepEqual([...migrate().keys()], [gate, alert]);

@@ -16,6 +16,10 @@ All notable changes to this project are documented in this file.
 - Clerk Kent’s issue workflow adds opened and reopened issues to JudeVerse even when AI triage is off. Use `triage-issues.yml` for manual retries.
 - PR reviewers can read CI logs and artifacts through Agent Hub. CI sends lint and test results directly and leaves log collection to the shared reviewer tools.
 
+### Removed
+
+- The shared lint and test workflows no longer export individual status and log fields. Callers use the gate results. Bounded failure artifacts retain diagnostics from the middle of long logs.
+
 ## 2026-12-16
 
 ### Fixed

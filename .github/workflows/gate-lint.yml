@@ -19,25 +19,6 @@ on:
     secrets:
       LINT_EASTWOOD_PRIVATE_KEY:
         required: false
-    outputs:
-      lint_frontend_status:
-        description: Frontend lint status (success/failure/not-applicable).
-        value: ${{ jobs.lint-results.outputs.frontend_status }}
-      lint_frontend_log:
-        description: Frontend lint log tail.
-        value: ${{ jobs.lint-results.outputs.frontend_log }}
-      lint_backend_status:
-        description: Backend lint status (success/failure/not-applicable).
-        value: ${{ jobs.lint-results.outputs.backend_status }}
-      lint_backend_log:
-        description: Backend lint log tail.
-        value: ${{ jobs.lint-results.outputs.backend_log }}
-      lint_infrastructure_status:
-        description: Infrastructure lint result.
-        value: ${{ jobs.lint.outputs.status }}
-      lint_infrastructure_log:
-        description: Bounded diagnostic log for Lint Eastwood.
-        value: ${{ jobs.lint.outputs.log }}
 
 concurrency:
   group: lint-${{ github.ref }}
@@ -132,9 +113,6 @@ jobs:
     name: Infrastructure lint
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      status: ${{ steps.lint.outcome }}
-      log: ${{ steps.report.outputs.log }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -158,10 +136,9 @@ jobs:
         shell: bash
         run: node .github/scripts/lint-infrastructure.js 2>&1 | tee "$RUNNER_TEMP/lint.log"
       - name: Report diagnostics
-        id: report
         if: always()
         shell: bash
-        run: node .github/scripts/summarize-check-log.js "$RUNNER_TEMP/lint.log" --summary-lines 120
+        run: node .github/scripts/summarize-check-log.js "$RUNNER_TEMP/lint.log"
       - name: Enforce lint result
         if: steps.lint.outcome != 'success'
         run: exit 1
@@ -275,7 +252,6 @@ jobs:
         run: exit 1
     outputs:
       status: ${{ steps.checks.outputs.status || 'failure' }}
-      log: ${{ steps.checks.outputs.log || 'No lint output captured.' }}
 
   lint-backend:
     name: Lint Backend (Ruff)
@@ -372,28 +348,12 @@ jobs:
         run: exit 1
     outputs:
       status: ${{ steps.checks.outputs.status || 'failure' }}
-      log: ${{ steps.checks.outputs.log || 'No lint output captured.' }}
 
   lint-results:
     name: Lint Results
     if: always() && inputs.application
     needs: [changes, lint-frontend, lint-backend]
     runs-on: ubuntu-latest
-    outputs:
-      frontend_status: >-
-        ${{ needs.changes.outputs.frontend == 'false' && 'not-applicable' ||
-            needs.changes.outputs.frontend == 'true' && needs.lint-frontend.outputs.status == 'success' && 'success' || 'failure' }}
-      frontend_log: >-
-        ${{ needs.changes.outputs.frontend == 'false' && 'No frontend-relevant changes.' ||
-            needs.changes.outputs.frontend != 'true' && 'Unable to determine frontend scope.' ||
-            needs.lint-frontend.outputs.log }}
-      backend_status: >-
-        ${{ needs.changes.outputs.backend == 'false' && 'not-applicable' ||
-            needs.changes.outputs.backend == 'true' && needs.lint-backend.outputs.status == 'success' && 'success' || 'failure' }}
-      backend_log: >-
-        ${{ needs.changes.outputs.backend == 'false' && 'No backend-relevant changes.' ||
-            needs.changes.outputs.backend != 'true' && 'Unable to determine backend scope.' ||
-            needs.lint-backend.outputs.log }}
     steps:
       - name: Require applicable frontend lint result
         if: >-

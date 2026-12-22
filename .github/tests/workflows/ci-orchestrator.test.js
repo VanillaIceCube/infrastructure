@@ -145,6 +145,7 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     assert.equal(job.uses, shared("agent-hub", file));
     assert.equal(job.name, name);
     assert.equal(job.permissions.actions, "read");
+    assert.equal(job.permissions["vulnerability-alerts"], "read");
     assert.equal(job.permissions["security-events"], "read");
     assert.deepEqual(job.needs, gates);
     assert.deepEqual(job.with, code.with);
@@ -207,6 +208,12 @@ test("all three feeds update tickets independently at midnight Pacific or on man
 });
 
 if (app) {
+  test("application lint fixes exclude forks and Dependabot", () => {
+    const condition = ci.jobs.lints.with.enable_autofix.trim().replace(/\s+/g, " ");
+    assert.equal(condition,
+      "${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}");
+  });
+
   test("the application Dockerfiles require hashed uv wheels and propagate pip failures", t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "uv-bootstrap-"));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -17,9 +17,6 @@ outputs:
   status:
     description: Success, failure or not applicable.
     value: ${{ steps.report.outputs.status }}
-  log:
-    description: Diagnostics or the reason the suite did not run.
-    value: ${{ steps.report.outputs.log }}
 runs:
   using: composite
   steps:
