@@ -32,7 +32,7 @@ function fixture(t, { repo = repository, application = app } = {}) {
   };
   const event = { workflow_run: { id: 12, run_attempt: 1 } };
   const run = {
-    path: ".github/workflows/ci-deploy.yml",
+    path: ".github/workflows/cd-deploy.yml",
     head_sha: revision,
     head_branch: "env-prod",
     head_repository: { full_name: repo },

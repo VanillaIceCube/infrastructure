@@ -4,9 +4,9 @@
 
 ## New GitHub issues
 
-[Triage Project](../.github/workflows/triage-project.yml) adds opened and reopened issues to the JudeVerse board for this repository and its [callers](SETUP.md#judeverse-project-intake). For new issues, Infrastructure also calls [Clerk Kent](https://github.com/VanillaIceCube/agent-hub/blob/main/agents/clerk-kent/README.md) to fill missing fields and link related work. RoboCop maintains its own alert tickets.
+[Triage · Issues · Clerk Kent](../.github/workflows/triage-issues.yml) calls [Clerk Kent](https://github.com/VanillaIceCube/agent-hub/blob/main/agents/clerk-kent/README.md) directly. The board job adds opened and reopened issues to JudeVerse even when classification is disabled. With triage enabled, Clerk Kent fills missing fields and links related work for eligible new issues. RoboCop maintains its own alert tickets.
 
-If triage fails, [rerun Triage Project](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#recovery-and-integrations) on `main` with the existing issue number. Reopening only checks board membership.
+If triage fails, [rerun issue triage](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/SETUP.md#recovery-and-integrations) on `main` with the existing issue number. Reopening only checks board membership.
 
 <a id="on-pull-requests"></a>
 
@@ -20,6 +20,7 @@ flowchart TD
         tests["Tests<br/>Gateway, release and automation"]
         codeql["CodeQL<br/>Detect scope, then analyze selected languages<br/>and verify scoped analyzer results"]
         dependency_vulnerability["Vulnerability<br/>GitHub Dependency Review"]
+        dependency_malware["Malware<br/>Changed npm and PyPI packages"]
         secrets["Secret scan<br/>Gitleaks"]
     end
     subgraph reviewers["AgentHub reviewers · same-repo PRs only"]
@@ -34,11 +35,10 @@ flowchart TD
     pr --> tests
     pr --> codeql
     pr --> dependency_vulnerability
+    pr --> dependency_malware
     pr --> secrets
-    pr --> code_review
-    lints & tests --> build_review
-    codeql & dependency_vulnerability & secrets --> security_review
-    lints & tests & codeql & dependency_vulnerability & secrets & code_review & build_review & security_review --> result
+    lints & tests & codeql & dependency_vulnerability & dependency_malware & secrets --> code_review & build_review & security_review
+    lints & tests & codeql & dependency_vulnerability & dependency_malware & secrets & code_review & build_review & security_review --> result
     result --> pr_status["PR status<br/>Checks and review results"]
 ```
 
@@ -72,11 +72,11 @@ flowchart TD
     enabled -->|Yes| auth["Verify reviewed source and owner authorization"]
     auth -->|Authorized| deploy["Launch gateway through gateway transport"]
     auth -->|Rejected| stop["Stop before loading SSH credentials"]
-    deploy --> complete["Deploy gateway attempt completes"]
-    complete --> report["Record production deployment"]
+    deploy --> complete["CD · Deploy Gateway completes"]
+    complete --> report["CD · Record Deployment"]
 ```
 
-The [reporter](../.github/workflows/ci-record-deployment.yml) records completed attempts that passed gateway authorization. For manual rollback reporting, verify the restored revision, running image and readiness, then dispatch the reporter on `main`. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
+The [reporter](../.github/workflows/cd-record-deployment.yml) records completed attempts that passed gateway authorization. For manual rollback reporting, verify the restored revision, running image and readiness, then dispatch the reporter on `main`. [Gateway Deployment records](../gateway/README.md#github-deployment-records)
 
 <a id="scheduled-runs"></a>
 
@@ -84,10 +84,10 @@ The [reporter](../.github/workflows/ci-record-deployment.yml) records completed 
 
 ```mermaid
 flowchart TD
-    midnight["Midnight Pacific every day"] --> codeql["CodeQL Alert"]
-    midnight --> vuln["Vulnerability Alert"]
-    midnight --> malware["Malware Alert"]
-    codeql --> scan["Full CodeQL scan and upload"]
+    midnight["Midnight Pacific every day"] --> codeql["Alert · CodeQL"]
+    midnight --> vuln["Alert · Vulnerability"]
+    midnight --> malware["Alert · Malware"]
+    codeql --> scan["Gate · CodeQL<br/>Full scan and upload"]
     codeql --> feed["Read open code-scanning alerts"]
     vuln --> deps["Read Dependabot vulnerabilities"]
     malware --> advisory["Classify malware advisories"]
@@ -98,4 +98,6 @@ flowchart TD
 
 ### Run alert workflows manually
 
-In the repository’s **Actions** tab, select the alert workflow and run it on `main`. **Vulnerability Alert** and **Malware Alert** reconcile their feeds with the repository’s tickets. For **CodeQL Alert**, enable `scan_only` to run a full scan and upload results. Leave it disabled to reconcile existing CodeQL alerts with tickets.
+Each local alert workflow calls Agent Hub’s [security triage workflow](https://github.com/VanillaIceCube/agent-hub/blob/main/.github/workflows/triage-security.yml) with its own feed. The local issue workflow listens for GitHub issue events instead.
+
+In the repository’s **Actions** tab, select the alert workflow and run it on `main`. **Alert · Vulnerability** and **Alert · Malware** reconcile their feeds with the repository’s tickets. For **Alert · CodeQL**, enable `scan_only` to run a full scan and upload results. Leave it disabled to reconcile existing CodeQL alerts with tickets.

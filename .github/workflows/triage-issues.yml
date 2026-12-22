@@ -1,0 +1,31 @@
+name: Triage · Issues · Clerk Kent
+
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Existing issue number to triage in this repository
+        type: string
+        required: true
+  issues:
+    types: [opened, reopened]
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  deployments: read
+  issues: read
+  pull-requests: read
+  security-events: read
+  statuses: read
+  vulnerability-alerts: read
+
+jobs:
+  triage:
+    if: github.repository == 'VanillaIceCube/infrastructure'
+    uses: VanillaIceCube/agent-hub/.github/workflows/triage-issues.yml@main
+    secrets:
+      JUDEVERSE_PROJECT_TOKEN: ${{ secrets.JUDEVERSE_PROJECT_TOKEN }}
+      CLERK_KENT_PRIVATE_KEY: ${{ secrets.CLERK_KENT_PRIVATE_KEY }}
+      CLERK_KENT_OPENAI_API_KEY: ${{ secrets.CLERK_KENT_OPENAI_API_KEY }}

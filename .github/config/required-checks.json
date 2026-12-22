@@ -8,6 +8,7 @@
     "CodeQL / Analyze GitHub Actions",
     "CodeQL / CodeQL Results",
     "Vulnerability / Vulnerability",
+    "Malware / Malware",
     "Secret scan / Gitleaks"
   ],
   "reviews": [
@@ -17,11 +18,11 @@
   ],
   "infrastructure": [
     "Lints / Infrastructure lint",
-    "Tests / validate",
-    "Malware / Malware"
+    "Tests / validate"
   ],
   "agent-hub": [
-    "Workflow lint"
+    "Lints / Agent Hub lint",
+    "Tests / Agent Hub tests"
   ],
   "application": [
     "Lints / Detect Changes",
@@ -33,7 +34,6 @@
     "Tests / Backend Tests (Django)",
     "Tests / Automation Tests (Node)",
     "Tests / Development image builds",
-    "Tests / Test Results",
-    "Malware / Malware"
+    "Tests / Test Results"
   ]
 }

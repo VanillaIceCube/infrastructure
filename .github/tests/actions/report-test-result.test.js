@@ -21,9 +21,7 @@ test("reports distinguish out-of-scope and failed checks", (t) => {
   for (const name of ["SUITE", "SCOPE", "APPLICABLE", "OUTCOME"]) {
     assert.equal(report.env[name], "${{ inputs." + name.toLowerCase() + " }}");
   }
-  for (const output of ["log", "status"]) {
-    assert.equal(action.outputs[output].value, "${{ steps.report.outputs." + output + " }}");
-  }
+  assert.equal(action.outputs.status.value, "${{ steps.report.outputs.status }}");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "report-test-result-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const output = path.join(directory, "outputs");
@@ -33,8 +31,6 @@ test("reports distinguish out-of-scope and failed checks", (t) => {
     assert.equal(step.uses, "./.github/actions/report-test-result");
     assert.equal(step.with.suite, name);
     assert.equal(step.if, "always()");
-    assert.equal(workflow.jobs.validate.outputs[name + "_status"], "${{ steps." + name + "-report.outputs.status }}");
-    assert.equal(workflow.jobs.validate.outputs[name + "_log"], "${{ steps." + name + "-report.outputs.log }}");
     fs.writeFileSync(path.join(directory, source), "Synthetic check diagnostics\n");
     for (const [scope, applicable, outcome, expected] of [
       ["success", "false", "skipped", "not-applicable"], ["failure", "", "skipped", "failure"],
@@ -50,10 +46,12 @@ test("reports distinguish out-of-scope and failed checks", (t) => {
       assert.ifError(result.error);
       assert.equal(result.status, 0, result.stderr);
       const values = fs.readFileSync(output, "utf8");
-      assert.ok(values.startsWith("status=" + expected + "\n"), values);
+      assert.equal(values, "status=" + expected + "\n");
       if (["success", "failure"].includes(outcome)) {
-        assert.match(values, /Synthetic check diagnostics/);
-        assert.ok(fs.statSync(path.join(directory, source.replace(/\.log$/, ".bounded.txt"))).isFile());
+        const artifact = path.join(directory, source.replace(/\.log$/, ".bounded.txt"));
+        assert.match(fs.readFileSync(artifact, "utf8"), /Synthetic check diagnostics/);
+      } else {
+        assert.ok(result.stdout.trim(), "Report why the suite did not run");
       }
     }
   }

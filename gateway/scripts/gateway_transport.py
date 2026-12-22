@@ -12,7 +12,7 @@ import tempfile
 from gateway_release import DIGEST, IDENTITY, SHA, ReleaseError, require, run
 
 REPOSITORY = "VanillaIceCube/infrastructure"
-WORKFLOW = ".github/workflows/ci-deploy.yml"
+WORKFLOW = ".github/workflows/cd-deploy.yml"
 REMOTE = "/opt/host-ingress-deploy/incoming/"
 
 

@@ -8,7 +8,7 @@ const YAML = require("yaml");
 const { scopeAllowsSkip } = require("../../actions/manage-dependabot-auto-merge/check-dependabot-skip-scope");
 
 test("recognizes the published CodeQL check names when a language is skipped", () => {
-  const workflow = path.join(__dirname, "../../workflows/alert-codeql.yml");
+  const workflow = path.join(__dirname, "../../workflows/gate-codeql.yml");
   const { jobs } = YAML.parse(fs.readFileSync(workflow, "utf8"));
   const python = `CodeQL / ${jobs["analyze-python"].name}`;
   const javascript = `CodeQL / ${jobs["analyze-javascript"].name}`;

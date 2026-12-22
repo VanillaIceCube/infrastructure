@@ -6,18 +6,25 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
-- Keep Dependabot Policy running under both CI titles while the orchestrator is renamed.
-- Run the local CodeQL and malware gates on Infrastructure PRs and send the same gate results to all three reviewers.
+- Dependabot Policy now listens for the renamed CI orchestrator. The previous CI title is retired.
 
 ## 2026-12-21
 
-### Added
+### Fixed
 
-- Callers can adopt the reusable CodeQL gate, filtered Gitleaks locations and Agent Hub lint and test jobs independently. The existing scanner, gate outputs and issue intake remain available during migration.
+- The workflow audit now recognizes the CodeQL scanner split when RoboCop adopts the shared read permissions in the same PR. Unexpected write permissions still fail validation.
 
 ### Changed
 
-- The workflow permission audit can now verify an unchanged CodeQL scanner split and exact deployment workflow renames against the trusted base. New write grants still fail validation.
+- Infrastructure now scans dependency changes for malware on every PR covered by CI. The shared lint and test gates also run Agent Hub’s workflow checks and Node.js suite independently.
+- All three PR reviewers now wait for the same CI checks and receive the same scan reports. AI triage and review jobs share repository read permissions.
+- Separate the reusable `gate-codeql.yml` scanner from `alert-codeql.yml`. Group deployment and reporting under `cd-` and keep Dependabot auto-merge under `ci-`.
+- Clerk Kent’s issue workflow adds opened and reopened issues to JudeVerse even when AI triage is off. Use `triage-issues.yml` for manual retries.
+- PR reviewers can read CI logs and artifacts through Agent Hub. CI sends lint and test results directly and leaves log collection to the shared reviewer tools.
+
+### Removed
+
+- The shared lint and test workflows no longer export individual status and log fields. Callers use the gate results. Bounded failure artifacts retain diagnostics from the middle of long logs.
 
 ## 2026-12-16
 

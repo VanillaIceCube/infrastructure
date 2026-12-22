@@ -80,7 +80,7 @@ test("write permission is scoped to the same workflow and job", () => {
 
 test("new deployment write access is confined to Infrastructure and its reporting callers", () => {
   const file = ".github/workflows/cd-record-deployment.yml";
-  const production = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8"));
+  const production = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/cd-record-deployment.yml"), "utf8"));
   const provider = YAML.stringify({ ...production, on: { workflow_call: null } });
   const caller = {
     on: { workflow_run: { workflows: ["CD · Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
@@ -171,7 +171,7 @@ test("compares immutable Git objects even if working files change", (t) => {
   assert.notEqual(compare("0".repeat(40), head).status, 0);
 });
 
-test("CodeQL writes follow only the unchanged scanner while the original caller remains active", () => {
+test("CodeQL writes follow the unchanged scanner and its exact local caller", () => {
   const gate = ".github/workflows/gate-codeql.yml";
   const alert = ".github/workflows/alert-codeql.yml";
   const read = file => fs.readFileSync(path.join(__dirname, "../../..", file), "utf8");
@@ -180,17 +180,31 @@ test("CodeQL writes follow only the unchanged scanner while the original caller 
   const before = new Map([[alert, previous]]);
   const after = new Map([[gate, read(gate)], [alert, read(alert)]]);
   const migrate = (repo = "infrastructure") => workflowMigrations(before, after, value => value, "VanillaIceCube/" + repo);
-  assert.deepEqual([...migrate().keys()], [gate]);
-  assert.deepEqual(changedGrants(migrate().get(gate), read(gate), gate, "VanillaIceCube/infrastructure"), []);
+  assert.deepEqual([...migrate().keys()], [gate, alert]);
+  assert.deepEqual(changedGrants(migrate().get(alert), read(alert), alert, "VanillaIceCube/infrastructure"), []);
+  const unchanged = YAML.parse(read(alert));
+  unchanged.jobs.aggregate.permissions = { contents: "read" };
+  after.set(alert, YAML.stringify(unchanged));
+  assert.deepEqual([...migrate().keys()], [gate, alert]);
+  after.set(alert, read(alert));
   assert.equal(migrate("notoli").size, 0);
+  after.set(gate, read(gate).replace("actions/checkout", "other/checkout"));
+  assert.equal(migrate().size, 0);
+  after.set(gate, read(gate));
   for (const change of [
-    read(gate).replace("actions/checkout", "other/checkout"),
-    read(gate).replace("contents: read", "contents: write"),
-    read(gate).replace("needs.changes.outputs.python", "true"),
+    read(alert).replace("gate-codeql.yml", "other.yml"),
+    read(alert).replace("actions: read", "actions: write"),
+    read(alert).replace("security-events: read", "security-events: write"),
+    read(alert).replace("checks: read", "checks: read\n      packages: read"),
+    read(alert).replace("triage-security.yml@main", "other.yml@main"),
+    read(alert).replace("inputs.scan_only", "true"),
   ]) {
-    after.set(gate, change);
-    assert.equal(migrate().size, 0);
+    after.set(alert, change);
+    assert.deepEqual([...migrate().keys()], [gate]);
   }
+  before.set(gate, read(gate));
+  after.set(alert, read(alert));
+  assert.deepEqual([...migrate().keys()], [alert]);
 });
 
 test("only retired CI deployment files can carry existing grants to unchanged CD jobs", () => {

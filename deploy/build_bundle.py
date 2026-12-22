@@ -167,7 +167,7 @@ def check_parity(root, source_root=None, sync=False):
     # Read every source before writing so a failed download leaves the checkout intact.
     expected = {target: read_source(source) for target, source in FILES.items()}
     template = read_source("workflow.yml").decode("utf-8")
-    expected[".github/workflows/ci-deploy.yml"] = render_workflow(
+    expected[".github/workflows/cd-deploy.yml"] = render_workflow(
         template, config
     ).encode("utf-8")
     if sync:

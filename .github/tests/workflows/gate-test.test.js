@@ -25,7 +25,7 @@ test("changed paths select independent checks", () => {
     ["gateway/tests/unit/gateway-transport.test.js", ["compose", "automation"]],
     ["gateway/tests/integration/routing.test.js", ["compose", "automation"]],
     ["gateway/tests/fixtures/observer.conf", ["compose", "automation"]],
-    [".github/workflows/ci-deploy.yml", ["compose", "automation"]],
+    [".github/workflows/cd-deploy.yml", ["compose", "automation"]],
     [".github/scripts/run-release-consumer-tests.js", ["release", "automation"]],
     ["uv.lock", ["release", "automation"]], [".github/workflows/gate-test.yml", ["compose", "release", "automation"]],
     [".github/workflows/ci-orchestrator.yml", ["compose", "release", "automation"]],

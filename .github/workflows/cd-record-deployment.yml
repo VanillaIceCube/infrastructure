@@ -1,8 +1,8 @@
-name: Record production deployment
+name: CD · Record Deployment
 on:
   workflow_call:
   workflow_run:
-    workflows: [Deploy gateway]
+    workflows: [CD · Deploy Gateway]
     branches: [env-prod]
     types: [completed]
   workflow_dispatch:
