@@ -12,7 +12,8 @@ if (!Object.hasOwn(reports, name)) throw new Error('Unknown test report: ' + nam
 const [filename, skipReason, missingReason] = reports[name];
 const { SCOPE, APPLICABLE, OUTCOME, GITHUB_OUTPUT, RUNNER_TEMP } = process.env;
 function report(status, detail) {
-  fs.appendFileSync(GITHUB_OUTPUT, `status=${status}\nlog=${detail}\n`);
+  console.log(detail);
+  fs.appendFileSync(GITHUB_OUTPUT, `status=${status}\n`);
 }
 if (name === 'automation' && SCOPE !== 'success') {
   report('failure', 'Unable to determine which checks apply.');
@@ -20,7 +21,7 @@ if (name === 'automation' && SCOPE !== 'success') {
   report('not-applicable', skipReason);
 } else if (OUTCOME === 'success' || OUTCOME === 'failure') {
   execFileSync(process.execPath, [require.resolve('../../scripts/summarize-check-log'), path.join(RUNNER_TEMP, filename),
-    '--exit-code', OUTCOME === 'success' ? '0' : '1', '--summary-lines', '120'], { stdio: 'inherit' });
+    '--exit-code', OUTCOME === 'success' ? '0' : '1'], { stdio: 'inherit' });
 } else {
   report('failure', missingReason);
 }

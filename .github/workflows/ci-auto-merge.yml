@@ -1,9 +1,9 @@
-name: Dependabot Auto Merge
+name: CI · Dependabot Auto Merge
 
 on:
   workflow_call:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI · Orchestrator]
     types: [completed]
 
 permissions:

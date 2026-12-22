@@ -1,43 +1,12 @@
-name: Test Gate
+name: Gate · Test
 
 on:
   workflow_call:
     inputs:
       application:
-        description: Run the application checks. Infrastructure selects its own checks with false.
+        description: Run application checks. With false, select Agent Hub or Infrastructure checks by repository name.
         type: boolean
         required: true
-    outputs:
-      test_frontend_status:
-        description: Frontend test status (success/failure/not-applicable).
-        value: ${{ jobs.test-results.outputs.frontend_status }}
-      test_frontend_log:
-        description: Frontend test log tail.
-        value: ${{ jobs.test-results.outputs.frontend_log }}
-      test_backend_status:
-        description: Backend test status (success/failure/not-applicable).
-        value: ${{ jobs.test-results.outputs.backend_status }}
-      test_backend_log:
-        description: Backend test log tail.
-        value: ${{ jobs.test-results.outputs.backend_log }}
-      test_automation_status:
-        description: Repository automation test status (success/failure/not-applicable).
-        value: ${{ jobs.validate.outputs.automation_status || jobs.test-results.outputs.automation_status }}
-      test_automation_log:
-        description: Repository automation test log tail.
-        value: ${{ jobs.validate.outputs.automation_log || jobs.test-results.outputs.automation_log }}
-      test_ingress_status:
-        description: Gateway topology, routing and Nginx syntax check status.
-        value: ${{ jobs.validate.outputs.ingress_status }}
-      test_ingress_log:
-        description: Bounded gateway validation diagnostics.
-        value: ${{ jobs.validate.outputs.ingress_log }}
-      test_release_status:
-        description: Canonical application launch regression status.
-        value: ${{ jobs.validate.outputs.release_status }}
-      test_release_log:
-        description: Bounded application launch diagnostics.
-        value: ${{ jobs.validate.outputs.release_log }}
 
 permissions:
   contents: read
@@ -104,17 +73,30 @@ jobs:
             await core.summary.addHeading(process.env.TITLE, 3).addRaw(process.env.MESSAGE).write();
             process.exitCode = 1;
 
+  agent-hub:
+    name: Agent Hub tests
+    if: ${{ !inputs.application && github.event.repository.name == 'agent-hub' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: package.json
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Test agents and shared actions
+        run: npm test
+
   validate:
-    if: ${{ !inputs.application }}
+    if: ${{ !inputs.application && github.event.repository.name != 'agent-hub' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    outputs:
-      ingress_status: ${{ steps.ingress-report.outputs.status }}
-      ingress_log: ${{ steps.ingress-report.outputs.log }}
-      release_status: ${{ steps.release-report.outputs.status }}
-      release_log: ${{ steps.release-report.outputs.log }}
-      automation_status: ${{ steps.automation-report.outputs.status }}
-      automation_log: ${{ steps.automation-report.outputs.log }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -131,7 +113,7 @@ jobs:
               - '.env'
               - 'gateway/**'
               - '.gitattributes'
-              - '.github/workflows/ci-deploy.yml'
+              - '.github/workflows/cd-deploy.yml'
               - '.github/workflows/gate-test.yml'
               - '.github/workflows/ci-orchestrator.yml'
             release:
@@ -298,7 +280,6 @@ jobs:
         run: exit 1
     outputs:
       status: ${{ steps.checks.outputs.status || 'failure' }}
-      log: ${{ steps.checks.outputs.log || 'No check output was produced.' }}
 
   backend-tests:
     name: Backend Tests (Django)
@@ -347,7 +328,6 @@ jobs:
         run: exit 1
     outputs:
       status: ${{ steps.checks.outputs.status || 'failure' }}
-      log: ${{ steps.checks.outputs.log || 'No check output was produced.' }}
 
   automation-tests:
     name: Automation Tests (Node)
@@ -410,7 +390,6 @@ jobs:
         run: exit 1
     outputs:
       status: ${{ steps.checks.outputs.status || 'failure' }}
-      log: ${{ steps.checks.outputs.log || 'No check output was produced.' }}
 
   development-images:
     name: Development image builds
@@ -430,28 +409,6 @@ jobs:
     if: always() && inputs.application
     needs: [changes, frontend-tests, backend-tests, automation-tests, development-images]
     runs-on: ubuntu-latest
-    outputs:
-      frontend_status: >-
-        ${{ needs.changes.outputs.frontend == 'false' && 'not-applicable' ||
-            needs.changes.outputs.frontend == 'true' && needs.frontend-tests.outputs.status == 'success' && 'success' || 'failure' }}
-      frontend_log: >-
-        ${{ needs.changes.outputs.frontend == 'false' && 'No frontend-relevant changes.' ||
-            needs.changes.outputs.frontend != 'true' && 'Unable to determine frontend scope.' ||
-            needs.frontend-tests.outputs.log }}
-      backend_status: >-
-        ${{ needs.changes.outputs.backend == 'false' && 'not-applicable' ||
-            needs.changes.outputs.backend == 'true' && needs.backend-tests.outputs.status == 'success' && 'success' || 'failure' }}
-      backend_log: >-
-        ${{ needs.changes.outputs.backend == 'false' && 'No backend-relevant changes.' ||
-            needs.changes.outputs.backend != 'true' && 'Unable to determine backend scope.' ||
-            needs.backend-tests.outputs.log }}
-      automation_status: >-
-        ${{ needs.changes.outputs.automation == 'false' && 'not-applicable' ||
-            needs.changes.outputs.automation == 'true' && needs.automation-tests.outputs.status == 'success' && 'success' || 'failure' }}
-      automation_log: >-
-        ${{ needs.changes.outputs.automation == 'false' && 'No repository-automation-relevant changes.' ||
-            needs.changes.outputs.automation != 'true' && 'Unable to determine automation scope.' ||
-            needs.automation-tests.outputs.log }}
     steps:
       - name: Require scope detection
         if: needs.changes.result != 'success'

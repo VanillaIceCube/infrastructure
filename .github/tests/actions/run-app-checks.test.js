@@ -29,7 +29,6 @@ test("every app check runs in its subject directory and requires a successful re
     assert.equal(job.steps.at(-1).if, "steps.checks.outputs.status != 'success'");
     assert.equal(job.steps.at(-1).run, "exit 1");
     assert.equal(job.outputs.status, "${{ steps.checks.outputs.status || 'failure' }}");
-    assert.match(job.outputs.log, /steps\.checks\.outputs\.log/);
   }
 });
 
@@ -41,7 +40,6 @@ test("a failing command survives tee and reports bounded diagnostics", t => {
   assert.equal(summary.if, "always()");
   assert.equal(summary.env.EXIT_CODE, "${{ steps.check.outcome == 'success' && '0' || '1' }}");
   assert.equal(action.outputs.status.value, "${{ steps.summary.outputs.status }}");
-  assert.equal(action.outputs.log.value, "${{ steps.summary.outputs.log }}");
   const output = path.join(cwd, "output");
   const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
   const env = { ...process.env, CHECK: "invalid", GITHUB_OUTPUT: output,
@@ -51,10 +49,9 @@ test("a failing command survives tee and reports bounded diagnostics", t => {
   env.EXIT_CODE = "1";
   const result = run(summary);
   assert.equal(result.status, 0, result.stderr);
-  const report = fs.readFileSync(output, "utf8");
-  assert.match(report, /^status=failure\nlog<<LOG_/);
-  assert.match(report, /Unknown application check: invalid/);
-  assert.ok(fs.existsSync(path.join(cwd, "check_output.bounded.txt")));
+  assert.equal(fs.readFileSync(output, "utf8"), "status=failure\n");
+  const artifact = fs.readFileSync(path.join(cwd, "check_output.bounded.txt"), "utf8");
+  assert.match(artifact, /Unknown application check: invalid/);
 });
 
 test("app automation keeps policy, release and local workflow tests in the same gate", t => {

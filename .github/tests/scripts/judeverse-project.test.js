@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { addIssueToProject, ensureIssueLane } = require("../../actions/judeverse-project/judeverse-project");
+const { addIssueToProject, ensureIssueLane } = require("../../scripts/judeverse-project");
 
 const project = {
   id: "PVT_kwHOAYDAa84BuX5I",

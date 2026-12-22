@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
-const deployWorkflow = ".github/workflows/ci-deploy.yml";
+const deployWorkflow = ".github/workflows/cd-deploy.yml";
 const gatewayRepository = "vanillaicecube/infrastructure";
 const roles = ["backend", "frontend"];
 const revisionPattern = /^[0-9a-f]{40}$/;

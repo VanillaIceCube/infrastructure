@@ -13,13 +13,12 @@ test("a long check retains the middle failure and reports its exit status with b
   const log = path.join(cwd, "test.log");
   const output = path.join(cwd, "output");
   const noise = ("x".repeat(800) + "\n").repeat(900);
-  fs.writeFileSync(log, noise + "AssertionError: missing result\n" + noise);
+  fs.writeFileSync(log, "start\n" + noise + "AssertionError: missing result\n" + noise + "end\n");
   execFileSync(process.execPath, [require.resolve("../../scripts/summarize-check-log"), log, "--exit-code", "1"], {
     env: { ...process.env, GITHUB_OUTPUT: output },
   });
-  const report = fs.readFileSync(output, "utf8");
-  assert.match(report, /^status=failure\nlog<<LOG_/);
-  assert.match(report, /AssertionError: missing result/);
-  assert.ok(report.length < 16100);
-  assert.ok(fs.statSync(path.join(cwd, "test.bounded.txt")).size < 1050000);
+  assert.equal(fs.readFileSync(output, "utf8"), "status=failure\n");
+  const artifact = fs.readFileSync(path.join(cwd, "test.bounded.txt"));
+  assert.ok(artifact.length <= 1024 * 1024);
+  assert.match(artifact.toString(), /^start\n.*AssertionError: missing result.*end\n$/s);
 });

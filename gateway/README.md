@@ -39,7 +39,7 @@ The origin certificate and key are `origin.pem` and `origin.key`. Compose mounts
 
 ## 🚀 Operations
 
-The owner promotes a reviewed source tree to `env-prod`. The [gateway workflow](../.github/workflows/ci-deploy.yml) also permits an owner-triggered dispatch on that branch. It requires `GATEWAY_DEPLOY_ENABLED=true`, checks the original and retrying actors and the exact source and workflow before loading the SSH key. Repository settings hold the SSH host, port, user, independently verified fingerprint, and private key. [Gateway authorization decision](https://github.com/VanillaIceCube/JudeAndrewAlabaInfrastructure/issues/41)
+The owner promotes a reviewed source tree to `env-prod`. The [gateway workflow](../.github/workflows/cd-deploy.yml) also permits an owner-triggered dispatch on that branch. It requires `GATEWAY_DEPLOY_ENABLED=true`, checks the original and retrying actors and the exact source and workflow before loading the SSH key. Repository settings hold the SSH host, port, user, independently verified fingerprint, and private key. [Gateway authorization decision](https://github.com/VanillaIceCube/JudeAndrewAlabaInfrastructure/issues/41)
 
 For trigger conditions and GitHub settings, see [gateway workflows](../docs/WORKFLOWS.md) and [repository setup](../docs/SETUP.md).
 
@@ -49,9 +49,9 @@ A failed launch exits nonzero. Inspect the systemd unit `gateway-<commit>-<run>-
 
 ### GitHub Deployment records
 
-After an authorized gateway attempt completes, [Record production deployment](../.github/workflows/ci-record-deployment.yml) writes a `production` Deployment in Infrastructure. Open the record's Actions attempt to see the verified Nginx digest and the loopback-origin and public-edge results. The report marks success only after launch and both readiness checks pass. A gateway bootstrapped before any apps are attached has skipped readiness checks. Failures and cancellations after authorization have their own records, and each deploy retry has its own attempt. [Infrastructure Deployments](https://github.com/VanillaIceCube/infrastructure/deployments)
+After an authorized gateway attempt completes, [CD · Record Deployment](../.github/workflows/cd-record-deployment.yml) writes a `production` Deployment in Infrastructure. Open the record's Actions attempt to see the verified Nginx digest and the loopback-origin and public-edge results. The report marks success only after launch and both readiness checks pass. A gateway bootstrapped before any apps are attached has skipped readiness checks. Failures and cancellations after authorization have their own records, and each deploy retry has its own attempt. [Infrastructure Deployments](https://github.com/VanillaIceCube/infrastructure/deployments)
 
-For a rollback, restore the reviewed revision through the approved gateway procedure. Verify the running Nginx digest and both readiness checks, then dispatch **Record production deployment** on `main` with the restored commit and verified digest. The owner confirmation records the rollback in GitHub. Keep SSH settings at repository scope as before. [Gateway reporting decision](https://github.com/VanillaIceCube/infrastructure/issues/240)
+For a rollback, restore the reviewed revision through the approved gateway procedure. Verify the running Nginx digest and both readiness checks, then dispatch **CD · Record Deployment** on `main` with the restored commit and verified digest. The owner confirmation records the rollback in GitHub. Keep SSH settings at repository scope as before. [Gateway reporting decision](https://github.com/VanillaIceCube/infrastructure/issues/240)
 
 Check the [active production release](../deploy/README.md#active-production-release) after a verified launch or rollback. The shared reporter uses the gateway launch step and requires both readiness checks for a successful promotion.
 

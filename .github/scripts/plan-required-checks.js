@@ -31,6 +31,7 @@ function planRequiredChecks(repository, ruleset) {
     }
     if (contexts.includes(check.context)) continue;
     if (repositoryProfiles[repository] === "application" && check.context === "Auto Merge") retire.push(check.context);
+    else if (repository === "agent-hub" && check.context === "Workflow lint") retire.push(check.context);
     else throw new Error("Review the existing requirement before applying the plan: " + check.context);
   }
   return {

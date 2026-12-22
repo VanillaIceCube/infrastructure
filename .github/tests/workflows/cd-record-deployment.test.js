@@ -6,10 +6,10 @@ const path = require("node:path");
 const test = require("node:test");
 const YAML = require("yaml");
 
-const workflow = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8"));
+const workflow = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/cd-record-deployment.yml"), "utf8"));
 
 test("only completed production deployments and verified restores are reported", () => {
-  const deploy = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-deploy.yml"), "utf8"));
+  const deploy = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/cd-deploy.yml"), "utf8"));
   assert.deepEqual(workflow.on.workflow_run, { workflows: [deploy.name], branches: ["env-prod"], types: ["completed"] });
   const { restore_verified } = workflow.on.workflow_dispatch.inputs;
   assert.equal(restore_verified.type, "boolean");

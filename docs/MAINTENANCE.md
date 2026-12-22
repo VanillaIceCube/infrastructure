@@ -8,21 +8,23 @@
 
 Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns PR reviews, issue classification and security alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
 
+The [CI orchestrator](../.github/workflows/ci-orchestrator.yml) calls each reviewer directly. All three jobs wait for the same applicable checks and receive identical gate results and filtered reports. Match the repository read permissions on all review and AI triage callers. Keep each publisher’s credentials separate. Agent Hub owns [evidence collection and dry runs](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md#ai-reviews).
+
 Follow FullStackTemplate’s rollout policy for shared changes. Record adoption or an owner-approved deferral for each affected repo before closing the parent ticket. Gateway and host changes also require Infrastructure’s own review and authorization. [Shared ownership and rollout](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#scope-and-ownership) · [Main-first releases](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#main-first-releases)
 
 <a id="shared-ci-for-applications"></a>
 
 ## 🔗 Shared CI for applications
 
-The applications and Infrastructure call the same lint and test gates. The required `application` input selects the jobs. The application callers pass `true`, and Infrastructure passes `false`. Forks inherit their repository’s setting. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
+All six repositories call the same lint and test gates. Applications pass `application: true`. Infrastructure and Agent Hub pass `false`. For those callers, the gates use the base repository name to select the suite. Agent Hub runs workflow lint and permission audits separately from its Node.js tests. Its test job reads the Node version and installs dependencies from the Agent Hub repository root. The lint job uses Infrastructure’s own tools under `.github/`. Infrastructure runs its own lint, gateway, release and automation checks. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
 
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
-| Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Runs frontend and backend lint for changed paths. Returns each status and a bounded log. Auto-fix requires an eligible same-repository branch at the event head. |
-| Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Runs the caller’s test suites and returns evidence for the build reviewer. |
-| CodeQL | [alert-codeql.yml](../.github/workflows/alert-codeql.yml) | Selects Python, JavaScript/TypeScript and Actions analysis. Returns the scope decision and language flags. |
+| Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Requires every applicable lint check to pass. Auto-fix requires an eligible same-repository branch at the event head. |
+| Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Requires the caller’s applicable test suites to pass. Reviewers use the job result, logs and failure artifacts. |
+| CodeQL | [gate-codeql.yml](../.github/workflows/gate-codeql.yml) | Selects Python, JavaScript/TypeScript and Actions analysis. Returns the scope decision and language flags. |
 | Vulnerability | [gate-vulnerability.yml](../.github/workflows/gate-vulnerability.yml) | Runs Dependency Review and returns a bounded report. A failed scanner still fails the gate. |
-| Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Loads the scanner and dependency manifests from the Infrastructure workflow commit. Fetches the caller’s exact base and head into a separate bare Git repository and reads their npm and Python lockfiles as data. Requires only `contents: read`. |
+| Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Loads the scanner and dependency manifests from the Infrastructure workflow commit. Fetches the caller’s exact base and head into a separate bare Git repository and reads their npm and Python lockfiles as data. The Agent Hub root package requires a matching lockfile. Requires only `contents: read`. |
 | Secret scan | [gate-secrets.yml](../.github/workflows/gate-secrets.yml) | Runs Gitleaks against the caller’s history. |
 | Dependabot follow-up | [ci-auto-merge.yml](../.github/workflows/ci-auto-merge.yml) | Validates a successful CI run, its PR head, independent checks, reviews and branch policy before requesting native auto-merge. The caller owns the `workflow_run` trigger and permissions. |
 
@@ -32,9 +34,13 @@ The [application validator](../.github/scripts/validate-repository.js) reads the
 
 ### Migration and rollback
 
-Agent Hub, FullStackTemplate, MacroMapper, Mera and Notoli call [Triage Project](../.github/workflows/triage-project.yml) at `@main`. Infrastructure also runs it for its own issues. Each caller passes `JUDEVERSE_PROJECT_TOKEN` for [board membership](../.github/actions/judeverse-project/action.yml) and its own `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_OPENAI_API_KEY` secrets for [issue intake](SETUP.md#judeverse-project-intake).
+[Issue triage](../.github/workflows/triage-issues.yml) calls Agent Hub directly. Each repository supplies `JUDEVERSE_PROJECT_TOKEN` for the [board helper](../.github/scripts/judeverse-project.js). Only classification uses `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_OPENAI_API_KEY`. [Issue intake setup](SETUP.md#judeverse-project-intake)
+
+After Infrastructure switches workflows, update the four application callers together. Until those PRs merge, existing CI, alert scans, issue intake and deployment reporting can reference retired workflows. Check for missed runs during the transition and retry issue intake by issue number. Verify release parity before the next deployment. For rollback, restore the shared entry points before redirecting callers. [PR reviewer rollout](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-preview-and-cutover).
 
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
+
+PR orchestration calls `gate-codeql.yml` directly. [Alert · CodeQL](../.github/workflows/alert-codeql.yml) calls the same gate for full scans and dispatches ticket reconciliation separately. Only the manual alert entry point accepts `scan_only`.
 
 CodeQL runs the full Actions query suite. Before upload, it filters only `actions/unpinned-tag` findings for the two internal reusable workflow providers at `@main`. Keep `security-events: write` on each caller’s scan job and the shared analyzer jobs that upload results.
 
@@ -60,6 +66,8 @@ From the Infrastructure checkout, preview additions, retirements, and GitHub Act
 gh api "repos/VanillaIceCube/<repository>/rulesets/<main-ruleset-id>" \
   | node .github/scripts/plan-required-checks.js <repository>
 ```
+
+Roll out the shared gates in Infrastructure before switching Agent Hub. After verifying the new checks on a PR, replace Agent Hub’s `Workflow lint` requirement with `Lints / Agent Hub lint` and `Tests / Agent Hub tests` in one ruleset update. Include `Malware / Malware` in every repository’s required checks.
 
 For each app, verify a fresh PR emits a passing `Required CI`, then replace the legacy `Auto Merge` requirement with `Required CI` from GitHub Actions in one ruleset update. Preserve the other settings. Merge all three app orchestrators and confirm their default branches no longer call the branch-rules workflow before merging its removal in Infrastructure.
 
@@ -112,7 +120,7 @@ Shared release changes render a disposable application from [the local fixture](
 
 ## 🎯 Coverage boundaries
 
-CodeQL queries the configured languages. Dependency Review and malware advisories cover known published findings. Infrastructure has a uv lockfile, an npm lockfile for GitHub automation, and an alert-malware tracker. Its PR pipeline has no frontend npm lockfile scanner. Gitleaks checks for potential credentials. Local tests use synthetic responses and disposable data. GitHub runner permissions, credential access and production health require separate live evidence.
+CodeQL queries the configured languages. Dependency Review and malware advisories cover known published findings. Infrastructure’s PR malware gate checks changes to `.github/package-lock.json` and `uv.lock`. The scheduled alert workflow separately reconciles existing advisories with tickets. Gitleaks checks for potential credentials. Local tests use synthetic responses and disposable data. GitHub runner permissions, credential access and production health require separate live evidence.
 
 <a id="shared-github-actions"></a>
 
@@ -121,12 +129,11 @@ CodeQL queries the configured languages. Dependency Review and malware advisorie
 | Action | What it does |
 | --- | --- |
 | [detect-lint-fixes](../.github/actions/detect-lint-fixes/action.yml) | Checks the app checkout for tracked changes before the workflow grants the lint bot access. |
-| [run-app-checks](../.github/actions/run-app-checks/action.yml) | Runs one app lint or test command and returns the status and bounded log. The workflow requires a successful result. |
+| [run-app-checks](../.github/actions/run-app-checks/action.yml) | Runs one app lint or test command, saves bounded diagnostics and returns its status. The workflow requires a successful result. |
 | [report-test-result](../.github/actions/report-test-result/action.yml) | Reports each Infrastructure suite as successful, failed or out of scope. |
 | [manage-dependabot-auto-merge](../.github/actions/manage-dependabot-auto-merge/action.yml) | Holds the check on the verified PR head, compares grants, checks eligible updates and completes the original check. |
 | [record-deployment](../.github/actions/record-deployment/action.yml) | Verifies deployment evidence before writing the outcome to the caller’s GitHub deployment history. |
 | [scan-packages-for-malware](../.github/actions/scan-packages-for-malware/action.yml) | Checks changed npm and PyPI dependencies from the bare Git repository against advisory feeds. |
-| [judeverse-project](../.github/actions/judeverse-project/action.yml) | Adds the issue to the shared project and verifies its lane. |
 | [review-dependencies](../.github/actions/review-dependencies/action.yml) | Runs GitHub Dependency Review at the shared severity threshold and reports the evidence for RoboCop. |
 | [setup-uv](../.github/actions/setup-uv/action.yml) | Installs the reviewed uv wheel and exposes the locked Python environment to subsequent steps. |
 | [setup-lint-bot](../.github/actions/setup-lint-bot/action.yml) | Configures the Lint Eastwood identity for an eligible application lint fix. |

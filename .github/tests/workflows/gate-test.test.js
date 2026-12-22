@@ -25,7 +25,7 @@ test("changed paths select independent checks", () => {
     ["gateway/tests/unit/gateway-transport.test.js", ["compose", "automation"]],
     ["gateway/tests/integration/routing.test.js", ["compose", "automation"]],
     ["gateway/tests/fixtures/observer.conf", ["compose", "automation"]],
-    [".github/workflows/ci-deploy.yml", ["compose", "automation"]],
+    [".github/workflows/cd-deploy.yml", ["compose", "automation"]],
     [".github/scripts/run-release-consumer-tests.js", ["release", "automation"]],
     ["uv.lock", ["release", "automation"]], [".github/workflows/gate-test.yml", ["compose", "release", "automation"]],
     [".github/workflows/ci-orchestrator.yml", ["compose", "release", "automation"]],
@@ -66,4 +66,18 @@ test("the validation gate fails when any suite reports failure", () => {
   for (const suite of ["ingress", "release", "automation"]) {
     assert.ok(gate.if.includes(`steps.${suite}-report.outputs.status == 'failure'`), suite);
   }
+});
+
+test("Agent Hub runs its own checks independently of applications and Infrastructure", () => {
+  const gate = workflow.jobs["agent-hub"];
+  assert.equal(gate.if, "${{ !inputs.application && github.event.repository.name == 'agent-hub' }}");
+  assert.equal(workflow.jobs.validate.if, "${{ !inputs.application && github.event.repository.name != 'agent-hub' }}");
+  assert.deepEqual(gate.permissions, { contents: "read" });
+  for (const step of gate.steps.filter(step => step.uses?.startsWith("actions/checkout@"))) {
+    assert.equal(step.with["persist-credentials"], false);
+  }
+  const setup = gate.steps.find(step => step.uses?.startsWith("actions/setup-node@"));
+  assert.equal(setup.with["node-version-file"], "package.json");
+  assert.match(gate.steps.at(-2).run, /^npm ci --ignore-scripts/);
+  assert.equal(gate.steps.at(-1).run, "npm test");
 });
