@@ -599,9 +599,9 @@ test("the policy checks the job contexts emitted by every Required CI dependency
       assert.equal(children.changes.if, "inputs.application");
     }
     for (const [id, job] of Object.entries(children)) {
-      // The application path detector and its dependents do not run on an Infrastructure PR.
+      // Only the Infrastructure job runs in each shared lint and test gate.
       if (caller.with?.application === false &&
-          (["changes", "lint-results", "test-results"].includes(id) || job.needs === "changes")) continue;
+          (["agent-hub", "changes", "lint-results", "test-results"].includes(id) || job.needs === "changes")) continue;
       if (dependency === "codeql" && id === "aggregate") {
         assert.equal(caller.with.scan_only, true);
         assert.equal(job.if, "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only");

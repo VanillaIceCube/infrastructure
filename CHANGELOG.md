@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-21
+
+### Added
+
+- Callers can adopt the reusable CodeQL gate, filtered Gitleaks locations and Agent Hub lint and test jobs independently. The existing scanner, gate outputs and issue intake remain available during migration.
+
 ## 2026-12-16
 
 ### Fixed

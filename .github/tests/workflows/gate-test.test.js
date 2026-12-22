@@ -67,3 +67,17 @@ test("the validation gate fails when any suite reports failure", () => {
     assert.ok(gate.if.includes(`steps.${suite}-report.outputs.status == 'failure'`), suite);
   }
 });
+
+test("Agent Hub runs its own checks independently of applications and Infrastructure", () => {
+  const gate = workflow.jobs["agent-hub"];
+  assert.equal(gate.if, "${{ !inputs.application && github.event.repository.name == 'agent-hub' }}");
+  assert.equal(workflow.jobs.validate.if, "${{ !inputs.application && github.event.repository.name != 'agent-hub' }}");
+  assert.deepEqual(gate.permissions, { contents: "read" });
+  for (const step of gate.steps.filter(step => step.uses?.startsWith("actions/checkout@"))) {
+    assert.equal(step.with["persist-credentials"], false);
+  }
+  const setup = gate.steps.find(step => step.uses?.startsWith("actions/setup-node@"));
+  assert.equal(setup.with["node-version-file"], ".github/package.json");
+  assert.match(gate.steps.at(-2).run, /^npm ci --prefix \.github --ignore-scripts/);
+  assert.equal(gate.steps.at(-1).run, "npm test --prefix .github");
+});
