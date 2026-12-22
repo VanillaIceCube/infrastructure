@@ -6,9 +6,11 @@ const { isDeepStrictEqual } = require("node:util");
 const YAML = require("yaml");
 
 const workflows = ".github/workflows";
-const oldCodeqlGate = workflows + "/gate-codeql.yml";
+const codeqlGate = workflows + "/gate-codeql.yml";
 const codeqlAlerts = workflows + "/alert-codeql.yml";
-const deploymentReport = workflows + "/ci-record-deployment.yml";
+const deploymentReport = workflows + "/cd-record-deployment.yml";
+const oldReport = workflows + "/ci-record-deployment.yml";
+const deploy = workflows + "/cd-deploy.yml";
 const deploymentCallers = new Set([
   "vanillaicecube/fullstack-template",
   "vanillaicecube/macromapper",
@@ -119,48 +121,71 @@ function effectiveWrites(source, trustedBase) {
   return result;
 }
 
-// Carry only the old CodeQL upload grant when its workflow is retired.
-function codeqlUploadJobs(legacy, proposed, base) {
-  const previous = YAML.parse(legacy, yamlOptions);
-  const next = YAML.parse(proposed, yamlOptions);
-  const grants = effectiveWrites(legacy, true);
-  const canUpload = id => grants.get(id)?.has("security-events");
+// Compare moves against the immutable base. A matching filename alone never transfers a grant.
+function workflowMigrations(before, after, read, repository) {
+  const bases = new Map();
+  const infra = repository?.toLowerCase() === "vanillaicecube/infrastructure";
+  if (!infra && !deploymentCallers.has(repository?.toLowerCase())) return bases;
 
+  const title = infra ? "Deploy gateway" : "Deploy";
+  const nextTitle = infra ? "CD · Deploy Gateway" : "CD · Deploy";
+  for (const [from, to] of [[workflows + "/ci-deploy.yml", deploy], [oldReport, deploymentReport]]) {
+    if (!before.has(from) || before.has(to) || after.has(from) || !after.has(to)) continue;
+    const original = read(before.get(from));
+    const expected = YAML.parse(original, yamlOptions);
+    if (to === deploymentReport) {
+      const trigger = expected.on?.workflow_run;
+      if (!isDeepStrictEqual(trigger?.workflows, [title])) continue;
+      trigger.workflows = [nextTitle];
+      expected.name = "CD · Record Deployment";
+      if (!infra) {
+        const record = expected.jobs?.record;
+        if (record?.uses !== "VanillaIceCube/infrastructure/" + oldReport + "@main") continue;
+        record.uses = "VanillaIceCube/infrastructure/" + deploymentReport + "@main";
+      }
+    } else {
+      if (expected.name !== title) continue;
+      expected.name = nextTitle;
+    }
+    if (isDeepStrictEqual(expected, YAML.parse(read(after.get(to)), yamlOptions))) bases.set(to, original);
+  }
+
+  // Publish the reusable scanner first or split both files together. Its jobs, inputs,
+  // outputs and permissions must match the previously reviewed combined implementation.
+  if (!infra || !before.has(codeqlAlerts) || !after.has(codeqlAlerts) || !after.has(codeqlGate) ||
+      (before.has(codeqlGate) && before.get(codeqlAlerts) === after.get(codeqlAlerts))) return bases;
+  const original = read(before.get(codeqlAlerts));
+  const previous = YAML.parse(original, yamlOptions);
   const { workflow_call, ...events } = previous.on ?? {};
-  const nextEvents = { ...next.on };
-  const reusable = Object.hasOwn(nextEvents, "workflow_call");
-  delete nextEvents.workflow_call;
-  // AgentHub's reviewed gate scanned main on push. Only the other repositories already had an alert workflow.
-  const hub = Object.hasOwn(events, "push");
-  if (!events.schedule || hub !== (base === null)) return [];
+  const { aggregate, ...jobs } = previous.jobs ?? {};
+  if (!workflow_call?.inputs?.scan_only || !aggregate || !jobs.changes || !jobs.results ||
+      !["python", "javascript", "actions"].every(language =>
+        jobs["analyze-" + language]?.permissions?.["security-events"] === "write")) return bases;
+  delete workflow_call.inputs.scan_only;
+  delete jobs.changes.if;
+  jobs.results.if = "always() && github.event_name == 'pull_request'";
+  const gate = {
+    name: "Gate · CodeQL", on: { workflow_call }, permissions: {}, jobs,
+    concurrency: { group: "codeql-${{ github.workflow }}-${{ github.ref }}", "cancel-in-progress": "true" },
+  };
+  if (!isDeepStrictEqual(gate, YAML.parse(read(after.get(codeqlGate)), yamlOptions))) return bases;
+  if (!before.has(codeqlGate)) bases.set(codeqlGate, original);
 
-  // The existing manual trigger gains one checkbox for a scan-only dispatch.
-  if (Object.hasOwn(nextEvents, "workflow_dispatch")) {
-    const dispatch = nextEvents.workflow_dispatch;
-    if (!isDeepStrictEqual(Object.keys(dispatch?.inputs ?? {}), ["scan_only"]) ||
-        dispatch.inputs.scan_only.type !== "boolean" || dispatch.inputs.scan_only.default !== "false") return [];
-    nextEvents.workflow_dispatch = events.workflow_dispatch;
+  const alert = {
+    name: "Alert · CodeQL", on: events, permissions: {},
+    jobs: {
+      scan: {
+        name: "Full CodeQL scan", if: "github.event_name == 'schedule' || inputs.scan_only",
+        uses: "./" + codeqlGate,
+        permissions: { actions: "read", contents: "read", "pull-requests": "read", "security-events": "write" },
+      },
+      aggregate: { ...aggregate, if: "github.event_name == 'schedule' || !inputs.scan_only" },
+    },
+  };
+  if (isDeepStrictEqual(alert, YAML.parse(read(after.get(codeqlAlerts)), yamlOptions))) {
+    bases.set(codeqlAlerts, YAML.stringify(alert));
   }
-  if (!isDeepStrictEqual(nextEvents, events)) return [];
-
-  if (reusable) {
-    if (hub || workflow_call === undefined ||
-        next.on.workflow_call?.inputs?.scan_only?.default !== "true" ||
-        !isDeepStrictEqual(previous.env, next.env) || !isDeepStrictEqual(previous.defaults, next.defaults)) return [];
-    // Check names vary by caller. Each job receiving upload access keeps its reviewed implementation.
-    return ["analyze-python", "analyze-javascript", "analyze-actions"].filter(id => {
-      const job = next.jobs?.[id];
-      return job && canUpload(id) && isDeepStrictEqual({ ...previous.jobs[id], name: job.name }, job);
-    });
-  }
-
-  const scan = next.jobs?.scan;
-  if (!scan || !["analyze-actions", "analyze"].some(canUpload)) return [];
-  const knownScanner = /^VanillaIceCube\/infrastructure\/\.github\/workflows\/alert-codeql\.yml@[a-f0-9]{40}$/.test(scan.uses);
-  const inputs = hub ? { languages_in_tree: "true", scan_only: "true" } : { scan_only: "true" };
-  const callerKeys = ["name", "uses", "with", "permissions", "if"];
-  return knownScanner && isDeepStrictEqual(scan.with, inputs) &&
-    Object.keys(scan).every(key => callerKeys.includes(key)) ? ["scan"] : [];
+  return bases;
 }
 
 function deploymentReportingJob(proposed, repository) {
@@ -186,20 +211,13 @@ function deploymentReportingJob(proposed, repository) {
     record.uses === "VanillaIceCube/infrastructure/" + deploymentReport + "@main" &&
     record.permissions?.actions === "read" && record.permissions.contents === "read" &&
     triggers.length === 2 && Object.hasOwn(events, "workflow_dispatch") &&
-    isDeepStrictEqual(events.workflow_run, { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] });
+    isDeepStrictEqual(events.workflow_run, { workflows: ["CD · Deploy"], branches: ["env-prod"], types: ["completed"] });
 }
 
-function changedGrants(base, proposed, file, retiredCodeql, repository) {
+function changedGrants(base, proposed, file, repository, firstReport = true) {
   const approved = base === null ? new Map() : effectiveWrites(base, true);
-  if (retiredCodeql && file === codeqlAlerts) {
-    for (const job of codeqlUploadJobs(retiredCodeql, proposed, base)) {
-      const writes = approved.get(job) ?? new Set();
-      writes.add("security-events");
-      approved.set(job, writes);
-    }
-  }
   // The reviewed reporting job and its callers need this grant on first adoption.
-  if (base === null && file === deploymentReport && deploymentReportingJob(proposed, repository)) {
+  if (firstReport && base === null && file === deploymentReport && deploymentReportingJob(proposed, repository)) {
     approved.set("record", new Set(["deployments"]));
   }
   const errors = [];
@@ -241,7 +259,8 @@ function compareCommits(base, head, root = process.cwd()) {
     return git(root, "cat-file", "blob", oid);
   }
   const errors = [];
-  const retiredCodeql = !after.has(oldCodeqlGate) && before.get(oldCodeqlGate);
+  const repository = process.env.GITHUB_REPOSITORY;
+  const migrations = workflowMigrations(before, after, read, repository);
   for (const [file, oid] of after) {
     if (before.get(file) === oid) continue;
     const proposed = read(oid);
@@ -250,9 +269,8 @@ function compareCommits(base, head, root = process.cwd()) {
       errors.push(...problems);
       continue;
     }
-    const baseSource = before.has(file) ? read(before.get(file)) : null;
-    const transfer = retiredCodeql && file === codeqlAlerts;
-    errors.push(...changedGrants(baseSource, proposed, file, transfer ? read(retiredCodeql) : null, process.env.GITHUB_REPOSITORY));
+    const baseSource = migrations.get(file) ?? (before.has(file) ? read(before.get(file)) : null);
+    errors.push(...changedGrants(baseSource, proposed, file, repository, !before.has(oldReport)));
   }
   return errors;
 }
@@ -456,7 +474,7 @@ function audit(root = process.cwd()) {
       if (!files.has(target)) errors.push(name + ": local uses target " + reference + " is missing");
     }
     // Pinned application deployment workflows are verified against the Infrastructure release template.
-    const generatedDeploy = name === workflows + "/ci-deploy.yml" && fs.existsSync(path.join(root, "deploy/production/app.json"));
+    const generatedDeploy = name === deploy && fs.existsSync(path.join(root, "deploy/production/app.json"));
     if (!generatedDeploy && /^\s*(?:python3?|node)(?:[ \t]+-[A-Za-z]+)*[ \t]+(?:-[ \t]*)?<</m.test(source)) {
       errors.push(name + ": put an embedded Python or JavaScript program in an implementation file");
     }
@@ -513,7 +531,7 @@ function main(args) {
   if (problems.length) throw new Error(problems.join("\n"));
 }
 
-module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, testLayout };
+module.exports = { audit, changedGrants, check, checkCodeqlPins, lintWorkflows, testLayout, workflowMigrations };
 if (require.main === module) {
   try {
     main(process.argv.slice(2));
