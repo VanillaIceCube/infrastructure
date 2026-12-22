@@ -182,7 +182,18 @@ function workflowMigrations(before, after, read, repository) {
       aggregate: { ...aggregate, if: "github.event_name == 'schedule' || !inputs.scan_only" },
     },
   };
-  if (isDeepStrictEqual(alert, YAML.parse(read(after.get(codeqlAlerts)), yamlOptions))) {
+  const proposed = YAML.parse(read(after.get(codeqlAlerts)), yamlOptions);
+  // The scanner split can coincide with RoboCop adopting the shared read permissions.
+  const triageReads = {
+    actions: "read", checks: "read", contents: "read", deployments: "read", issues: "read",
+    "pull-requests": "read", "security-events": "read", statuses: "read", "vulnerability-alerts": "read",
+  };
+  if (aggregate.uses === "VanillaIceCube/agent-hub/.github/workflows/triage-security.yml@main" &&
+      aggregate.with?.feed === "codeql" && isDeepStrictEqual(aggregate.permissions, { contents: "read" }) &&
+      isDeepStrictEqual(proposed.jobs?.aggregate?.permissions, triageReads)) {
+    alert.jobs.aggregate.permissions = triageReads;
+  }
+  if (isDeepStrictEqual(alert, proposed)) {
     bases.set(codeqlAlerts, YAML.stringify(alert));
   }
   return bases;

@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## 2026-12-21
 
+### Fixed
+
+- The workflow audit now recognizes the CodeQL scanner split when RoboCop adopts the shared read permissions in the same PR. Unexpected write permissions still fail validation.
+
 ### Changed
 
 - Infrastructure now scans dependency changes for malware on every PR covered by CI. The shared lint and test gates also run Agent Hub’s workflow checks and Node.js suite independently.

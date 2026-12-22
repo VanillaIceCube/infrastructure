@@ -177,9 +177,10 @@ test("CodeQL writes follow the unchanged scanner and its exact local caller", ()
   const read = file => fs.readFileSync(path.join(__dirname, "../../..", file), "utf8");
   const scanner = YAML.parse(read(gate));
   const wrapper = YAML.parse(read(alert));
+  // The combined workflow on main predates the shared reviewer read permissions.
   const previous = {
     on: { ...wrapper.on, ...scanner.on }, permissions: {},
-    jobs: { ...scanner.jobs, aggregate: wrapper.jobs.aggregate },
+    jobs: { ...scanner.jobs, aggregate: { ...wrapper.jobs.aggregate, permissions: { contents: "read" } } },
   };
   previous.on.workflow_call.inputs.scan_only = { type: "boolean", default: true };
   previous.jobs.changes.if = wrapper.jobs.scan.if;
@@ -189,6 +190,12 @@ test("CodeQL writes follow the unchanged scanner and its exact local caller", ()
   const after = new Map([[gate, read(gate)], [alert, read(alert)]]);
   const migrate = (repo = "infrastructure") => workflowMigrations(before, after, value => value, "VanillaIceCube/" + repo);
   assert.deepEqual([...migrate().keys()], [gate, alert]);
+  assert.deepEqual(changedGrants(migrate().get(alert), read(alert), alert, "VanillaIceCube/infrastructure"), []);
+  const unchanged = YAML.parse(read(alert));
+  unchanged.jobs.aggregate.permissions = { contents: "read" };
+  after.set(alert, YAML.stringify(unchanged));
+  assert.deepEqual([...migrate().keys()], [gate, alert]);
+  after.set(alert, read(alert));
   assert.equal(migrate("notoli").size, 0);
   after.set(gate, read(gate).replace("actions/checkout", "other/checkout"));
   assert.equal(migrate().size, 0);
@@ -196,6 +203,9 @@ test("CodeQL writes follow the unchanged scanner and its exact local caller", ()
   for (const change of [
     read(alert).replace("gate-codeql.yml", "other.yml"),
     read(alert).replace("actions: read", "actions: write"),
+    read(alert).replace("security-events: read", "security-events: write"),
+    read(alert).replace("checks: read", "checks: read\n      packages: read"),
+    read(alert).replace("triage-security.yml@main", "other.yml@main"),
     read(alert).replace("inputs.scan_only", "true"),
   ]) {
     after.set(alert, change);
