@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-21
+
+### Changed
+
+- Infrastructure now scans dependency changes for malware on every PR covered by CI. The shared lint and test gates also run Agent Hub’s workflow checks and Node.js suite independently.
+- All three PR reviewers now wait for the same CI checks and receive the same scan reports. AI triage and review jobs share repository read permissions.
+- Separate the reusable `gate-codeql.yml` scanner from `alert-codeql.yml`. Group deployment and reporting under `cd-` and keep Dependabot auto-merge under `ci-`.
+- Clerk Kent’s issue workflow adds opened and reopened issues to JudeVerse even when AI triage is off. Use `triage-issues.yml` for manual retries.
+- PR reviewers can read CI logs and artifacts through Agent Hub. CI sends lint and test results directly and leaves log collection to the shared reviewer tools.
+
 ## 2026-12-16
 
 ### Fixed
