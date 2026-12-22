@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-22
+
+### Changed
+
+- Keep Dependabot Policy running under both CI titles while the orchestrator is renamed.
+- Run the local CodeQL and malware gates on Infrastructure PRs and send the same gate results to all three reviewers.
+
 ## 2026-12-21
 
 ### Added

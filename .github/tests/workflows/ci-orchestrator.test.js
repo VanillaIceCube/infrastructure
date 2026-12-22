@@ -16,7 +16,7 @@ const shared = (repo, file) => owner + repo + "/.github/workflows/" + file + ".y
 
 test("Required CI fails closed on unacceptable gate or reviewer results", () => {
   const names = ["lints", "tests", "codeql", "dependency-vulnerability", "secrets",
-    "code-review", "build-review", "security-review", ...(app ? ["dependency-malware"] : [])];
+    "code-review", "build-review", "security-review", "dependency-malware"];
   assert.equal(ci.jobs.result.name, "Required CI");
   assert.equal(ci.jobs.result.if, "always()");
   assert.deepEqual(ci.jobs.result.permissions, {});
@@ -114,10 +114,11 @@ test("PR gates deliver independent results to the same three trusted reviewers",
   assert.deepEqual(ci.on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review"]);
   assert.deepEqual(ci.on.pull_request["branches-ignore"], ["env-prod"]);
   assert.deepEqual(Object.keys(ci.on), ["pull_request"]);
-  const security = ["codeql", "dependency-vulnerability", ...(app ? ["dependency-malware"] : []), "secrets"];
+  const security = ["codeql", "dependency-vulnerability", "dependency-malware", "secrets"];
   // Apps adopt the two scan inputs independently. A caller must wire both jobs and results together.
   const code = ci.jobs["code-review"];
-  const codeGates = app && code.needs ? ["dependency-vulnerability", "dependency-malware"] : [];
+  const gates = ["lints", "tests", ...security];
+  const codeGates = app ? (code.needs ? ["dependency-vulnerability", "dependency-malware"] : []) : gates;
   const publishFromRepository = "${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}";
   for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"]]) {
     assert.equal(ci.jobs[job].uses, app ? shared("infrastructure", file) : `./.github/workflows/${file}.yml`);
@@ -131,7 +132,16 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     const job = ci.jobs[id];
     assert.equal(job.uses, shared("agent-hub", file));
     assert.equal(job.name, name);
-    assert.deepEqual(job.needs ?? [], needs);
+    if (app) {
+      assert.deepEqual(job.needs ?? [], needs);
+    } else {
+      assert.deepEqual(job.needs, gates);
+      assert.deepEqual(job.permissions, code.permissions);
+      assert.deepEqual(job.with, code.with);
+      assert.equal(job.permissions.actions, "read");
+      assert.equal(job.permissions["security-events"], "read");
+      assert.equal(job.permissions["vulnerability-alerts"], "read");
+    }
     assert.equal(job.with.publish, publishFromRepository,
       `${id} must use the shared reviewer publication setting`);
     assert.deepEqual(Object.keys(job.secrets).sort(), secrets.sort());
@@ -169,13 +179,16 @@ test("CodeQL can scan and update tickets independently, with a scan-only manual 
   assert.equal(scan.if, "github.event_name == 'schedule' || inputs.scan_only");
   assert.equal(scan.needs, undefined);
   assert.equal(ci.jobs.codeql.name, "CodeQL");
-  assert.equal(ci.jobs.codeql.with.scan_only, true);
-  assert.equal(ci.jobs.codeql.uses, app ? shared("infrastructure", "alert-codeql") : "./.github/workflows/alert-codeql.yml");
   if (app) {
+    assert.equal(ci.jobs.codeql.with.scan_only, true);
+    assert.equal(ci.jobs.codeql.uses, shared("infrastructure", "alert-codeql"));
     assert.equal(scan.uses, ci.jobs.codeql.uses);
     assert.equal(scan.with.scan_only, true);
     assert.equal(aggregate.if, "github.event_name == 'schedule' || !inputs.scan_only");
   } else {
+    assert.equal(ci.jobs.codeql.uses, "./.github/workflows/gate-codeql.yml");
+    assert.equal(ci.jobs.codeql.with, undefined);
+    assert.equal(ci.jobs["dependency-malware"].uses, "./.github/workflows/gate-malware.yml");
     assert.equal(alerts.on.workflow_call.inputs.scan_only.default, true);
     assert.equal(aggregate.if, "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only");
   }

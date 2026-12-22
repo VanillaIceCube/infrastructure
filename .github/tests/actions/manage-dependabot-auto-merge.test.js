@@ -602,11 +602,6 @@ test("the policy checks the job contexts emitted by every Required CI dependency
       // Only the Infrastructure job runs in each shared lint and test gate.
       if (caller.with?.application === false &&
           (["agent-hub", "changes", "lint-results", "test-results"].includes(id) || job.needs === "changes")) continue;
-      if (dependency === "codeql" && id === "aggregate") {
-        assert.equal(caller.with.scan_only, true);
-        assert.equal(job.if, "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && !inputs.scan_only");
-        continue;
-      }
       contexts.push(caller.name + " / " + (job.name ?? id));
     }
   }
