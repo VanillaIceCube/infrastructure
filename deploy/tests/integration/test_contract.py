@@ -22,7 +22,7 @@ ROOT = Path(builder.__file__).resolve().parents[2]
 
 class ContractTests(unittest.TestCase):
     def test_signing_key_is_scoped_to_the_bundle_step(self):
-        workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+        workflow = (ROOT / ".github/workflows/cd-deploy.yml").read_text(
             encoding="utf-8"
         )
         before, bundle = workflow.split("        id: bundle\n")
@@ -247,7 +247,7 @@ class ContractTests(unittest.TestCase):
     def test_parity_rejects_changed_code_tests_and_workflow(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
-            for name in (*builder.FILES, ".github/workflows/ci-deploy.yml"):
+            for name in (*builder.FILES, ".github/workflows/cd-deploy.yml"):
                 with self.subTest(name=name):
                     path = root / name
                     original = path.read_bytes()
@@ -259,7 +259,7 @@ class ContractTests(unittest.TestCase):
     def test_action_upgrade_requires_the_approved_shared_template(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
-            path = root / ".github/workflows/ci-deploy.yml"
+            path = root / ".github/workflows/cd-deploy.yml"
             previous = path.read_text(encoding="utf-8")
             # This fixture models a reviewed source upgrade, not an allowlist
             # for arbitrary workflow edits or mutable Action tags.
@@ -268,7 +268,7 @@ class ContractTests(unittest.TestCase):
             old = references[0]
             approved = previous.replace(old, "docker/login-action@" + "a" * 40)
             path.write_text(approved, encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "ci-deploy.yml"):
+            with self.assertRaisesRegex(ValueError, "cd-deploy.yml"):
                 builder.check_parity(root, source_root)
             template = source_root / builder.SOURCE / "workflow.yml"
             new = "docker/login-action@" + "a" * 40
@@ -288,7 +288,7 @@ class ContractTests(unittest.TestCase):
         config = root / "deploy/production/app.json"
         config.parent.mkdir(parents=True)
         shutil.copyfile(ROOT / "deploy/production/app.json", config)
-        deployed_workflow = (ROOT / ".github/workflows/ci-deploy.yml").read_text(
+        deployed_workflow = (ROOT / ".github/workflows/cd-deploy.yml").read_text(
             encoding="utf-8"
         )
         workflow_header, _, _ = deployed_workflow.partition("    steps:\n")
@@ -309,7 +309,7 @@ class ContractTests(unittest.TestCase):
             app_path = root / "deploy/production/app.json"
             config = json.loads(app_path.read_text(encoding="utf-8"))
             config["workflow"].pop("deployment_records", None)
-            workflow_path = root / ".github/workflows/ci-deploy.yml"
+            workflow_path = root / ".github/workflows/cd-deploy.yml"
             for reporting in (
                 {},
                 {"deployment_records": False},
@@ -334,7 +334,7 @@ class ContractTests(unittest.TestCase):
     def test_sync_leaves_the_app_reporting_caller_owned_by_the_app(self):
         with tempfile.TemporaryDirectory() as directory:
             root, source_root = self.parity_fixture(directory)
-            caller = root / ".github/workflows/ci-record-deployment.yml"
+            caller = root / ".github/workflows/cd-record-deployment.yml"
             caller.write_text("name: App deployment reporting\n", encoding="utf-8")
             builder.check_parity(root, source_root, sync=True)
             builder.check_parity(root, source_root)
@@ -356,7 +356,7 @@ class ContractTests(unittest.TestCase):
                 (root / "deploy/production/release.py").write_text(
                     "drift", encoding="utf-8"
                 )
-                (root / ".github/workflows/ci-deploy.yml").write_text(
+                (root / ".github/workflows/cd-deploy.yml").write_text(
                     "drift", encoding="utf-8"
                 )
                 with self.assertRaisesRegex(ValueError, "Shared release drift"):
