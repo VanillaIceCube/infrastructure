@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const YAML = require("yaml");
-const { audit, changedGrants, check, checkCodeqlPins } = require("../../scripts/validate-workflows");
+const { audit, changedGrants, check, checkCodeqlPins, workflowMigrations } = require("../../scripts/validate-workflows");
 
 const workflow = ".github/workflows/example.yml";
 
@@ -43,7 +43,7 @@ test("shared CI follows main and third-party actions still require a commit", ()
     "VanillaIceCube/infrastructure/.github/workflows/alert-codeql.yml",
     "VanillaIceCube/agent-hub/.github/workflows/review-code.yml",
     "vanillaicecube/infrastructure/.github/workflows/gate-test.yml",
-    "VanillaIceCube/infrastructure/.github/workflows/triage-project.yml",
+    "VanillaIceCube/agent-hub/.github/workflows/triage-issues.yml",
   ]) {
     assert.deepEqual(checkUse(target + "@main"), []);
     for (const other of [revision, "v1", "feature/main"]) {
@@ -79,11 +79,11 @@ test("write permission is scoped to the same workflow and job", () => {
 });
 
 test("new deployment write access is confined to Infrastructure and its reporting callers", () => {
-  const file = ".github/workflows/ci-record-deployment.yml";
+  const file = ".github/workflows/cd-record-deployment.yml";
   const production = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-record-deployment.yml"), "utf8"));
   const provider = YAML.stringify({ ...production, on: { workflow_call: null } });
   const caller = {
-    on: { workflow_run: { workflows: ["Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
+    on: { workflow_run: { workflows: ["CD · Deploy"], branches: ["env-prod"], types: ["completed"] }, workflow_dispatch: null },
     permissions: {},
     jobs: { record: {
       uses: "VanillaIceCube/infrastructure/" + file + "@main",
@@ -92,10 +92,10 @@ test("new deployment write access is confined to Infrastructure and its reportin
   };
   function compare(proposed, repo, filename = file) {
     return changedGrants(null, typeof proposed === "string" ? proposed : YAML.stringify(proposed),
-      filename, null, "VanillaIceCube/" + repo);
+      filename, "VanillaIceCube/" + repo);
   }
   assert.deepEqual(compare(provider, "infrastructure"), []);
-  assert.deepEqual(changedGrants(provider, YAML.stringify(production), file, null, "VanillaIceCube/infrastructure"), []);
+  assert.deepEqual(changedGrants(provider, YAML.stringify(production), file, "VanillaIceCube/infrastructure"), []);
   assert.match(compare(production, "infrastructure").join("\n"), /requests deployments: write outside the trusted base grant/);
   for (const repo of ["fullstack-template", "macromapper", "mera-mera-no-mi-chest", "notoli"]) {
     assert.deepEqual(compare(caller, repo), []);
@@ -171,66 +171,51 @@ test("compares immutable Git objects even if working files change", (t) => {
   assert.notEqual(compare("0".repeat(40), head).status, 0);
 });
 
-test("the retired CodeQL upload permission moves only to the jobs that run the scanner", t => {
-  const oldPath = ".github/workflows/gate-codeql.yml";
-  const alertPath = ".github/workflows/alert-codeql.yml";
-  const schedule = { schedule: [{ cron: "0 0 * * *", timezone: "America/Los_Angeles" }], workflow_dispatch: null };
-  const manual = { inputs: { scan_only: { type: "boolean", default: false } } };
-  const reusable = { inputs: { scan_only: { type: "boolean", default: true } } };
-  const upload = { "security-events": "write" };
-  const analyzer = { name: "Analyze GitHub Actions", "runs-on": "ubuntu-latest", permissions: upload, steps: [{ run: "echo scan" }] };
-  const old = { on: { workflow_call: null, ...schedule }, permissions: {}, jobs: { "analyze-actions": analyzer } };
-  const ticketJob = { permissions: { contents: "read" }, "runs-on": "ubuntu-latest", steps: [{ run: "echo tickets" }] };
-  const oldAlert = { on: { workflow_run: { workflows: ["CodeQL Gate"], types: ["completed"] }, workflow_dispatch: null },
-    permissions: {}, jobs: { aggregate: ticketJob } };
-  const scanner = { on: { workflow_call: reusable, ...schedule, workflow_dispatch: manual }, permissions: {},
-    jobs: { "analyze-actions": { ...analyzer, name: "Analyze Actions" }, aggregate: ticketJob } };
-  const call = { uses: "VanillaIceCube/infrastructure/" + alertPath + "@" + revision, with: { scan_only: true }, permissions: upload };
-  const alerts = { on: { ...schedule, workflow_dispatch: manual }, permissions: {}, jobs: { aggregate: ticketJob, scan: call } };
-  function compare(file, proposed, previous = old, base = oldAlert) {
-    return changedGrants(base && YAML.stringify(base), YAML.stringify(proposed), file, YAML.stringify(previous));
-  }
-
-  assert.deepEqual(compare(alertPath, scanner), []);
-  assert.deepEqual(compare(alertPath, alerts), []);
-  const hubSchedule = { push: { branches: ["main"] }, ...schedule };
-  const hubScan = { on: { ...hubSchedule, workflow_dispatch: manual }, permissions: {},
-    jobs: { scan: { ...call, with: { scan_only: true, languages_in_tree: true } }, aggregate: ticketJob } };
-  const hubGate = { ...old, on: { workflow_call: null, ...hubSchedule }, jobs: { analyze: analyzer } };
-  assert.deepEqual(compare(alertPath, hubScan, hubGate, null), []);
-  assert.match(compare(alertPath, hubScan, hubGate).join("\n"), /outside the trusted base grant/);
-  assert.match(compare(alertPath, alerts, old, null).join("\n"), /outside the trusted base grant/);
-  assert.match(compare(alertPath, { ...hubScan, on: { ...hubScan.on, workflow_call: reusable } }, hubGate, null).join("\n"), /outside the trusted base grant/);
-
-  for (const [file, proposed] of [
-    [alertPath, hubScan],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, uses: "somewhere/else/scan.yml@" + revision } } }],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, uses: call.uses.replace(revision, "main") } } }],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, with: { scan_only: false } } } }],
-    [alertPath, { ...alerts, jobs: { scan: { ...call, permissions: { ...upload, contents: "write" } } } }],
-    [alertPath, { ...alerts, jobs: { scan: call, aggregate: { ...ticketJob, permissions: upload } } }],
-    [alertPath, { ...scanner, on: { ...scanner.on, push: null } }],
-    [alertPath, { ...scanner, jobs: { "analyze-actions": { ...analyzer, steps: [{ run: "echo changed" }] } } }],
-    [workflow, alerts],
+test("CodeQL writes follow only the unchanged scanner while the original caller remains active", () => {
+  const gate = ".github/workflows/gate-codeql.yml";
+  const alert = ".github/workflows/alert-codeql.yml";
+  const read = file => fs.readFileSync(path.join(__dirname, "../../..", file), "utf8");
+  // Frozen before the split at 662f01d1. Keep the baseline independent of both proposed files.
+  const previous = read(".github/tests/fixtures/alert-codeql-before-split.yml");
+  const proposed = read(".github/tests/fixtures/gate-codeql-proposed.yml");
+  const before = new Map([[alert, previous]]);
+  const after = new Map([[gate, proposed], [alert, read(alert)]]);
+  const migrate = (repo = "infrastructure") => workflowMigrations(before, after, value => value, "VanillaIceCube/" + repo);
+  assert.deepEqual([...migrate().keys()], [gate]);
+  assert.deepEqual(changedGrants(migrate().get(gate), proposed, gate, "VanillaIceCube/infrastructure"), []);
+  assert.equal(migrate("notoli").size, 0);
+  for (const change of [
+    proposed.replace("actions/checkout", "other/checkout"),
+    proposed.replace("contents: read", "contents: write"),
+    proposed.replace("needs.changes.outputs.python", "true"),
   ]) {
-    assert.match(compare(file, proposed).join("\n"), /outside the trusted base grant/);
+    after.set(gate, change);
+    assert.equal(migrate().size, 0);
   }
-  assert.match(compare(alertPath, alerts, { ...old, jobs: {} }).join("\n"), /security-events: write/);
+});
 
-  // The old filename must disappear in the same change that transfers its upload permission.
-  const { root, write, commit } = fixture(t);
-  write(oldPath, YAML.stringify(old));
-  write(alertPath, YAML.stringify(oldAlert));
-  const base = commit();
-  write(alertPath, YAML.stringify(scanner));
-  function checkRevision(head) {
-    return spawnSync(process.execPath, [require.resolve("../../scripts/validate-workflows"), "--compare-workflow-grants", base, head],
-      { cwd: root, encoding: "utf8" });
-  }
-  assert.match(checkRevision(commit()).stderr, /outside the trusted base grant/);
-  fs.unlinkSync(path.join(root, oldPath));
-  const moved = checkRevision(commit());
-  assert.equal(moved.status, 0, moved.stderr);
+test("only retired CI deployment files can carry existing grants to unchanged CD jobs", () => {
+  const oldDeploy = ".github/workflows/ci-deploy.yml";
+  const oldReport = ".github/workflows/ci-record-deployment.yml";
+  const deploy = ".github/workflows/cd-deploy.yml";
+  const report = ".github/workflows/cd-record-deployment.yml";
+  const previous = "name: Deploy\npermissions: {packages: write}\njobs: {}";
+  const caller = "name: Record production deployment\non: {workflow_run: {workflows: [Deploy]}}\n" +
+    "permissions: {}\njobs:\n  record:\n    permissions: {deployments: write}\n" +
+    "    uses: VanillaIceCube/infrastructure/" + oldReport + "@main";
+  const before = new Map([[oldDeploy, previous], [oldReport, caller]]);
+  const after = new Map([[deploy, previous.replace("Deploy", "CD · Deploy")],
+    [report, caller.replace("Record production deployment", "CD · Record Deployment")
+      .replace("[Deploy]", "[CD · Deploy]").replace(oldReport, report)]]);
+  const migrate = repo => workflowMigrations(before, after, value => value, "VanillaIceCube/" + repo);
+  assert.deepEqual([...migrate("notoli").keys()], [deploy, report]);
+  assert.equal(migrate("agent-hub").size, 0);
+  after.set(oldDeploy, previous);
+  after.set(report, after.get(report).replace("@main", "@other"));
+  assert.equal(migrate("notoli").size, 0);
+  after.delete(oldDeploy);
+  after.set(deploy, after.get(deploy).replace("packages", "contents"));
+  assert.equal(migrate("notoli").size, 0);
 });
 
 test("audits the layout, referenced scripts and reachable composite actions", (t) => {
