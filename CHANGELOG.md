@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-21
+
+### Changed
+
+- The workflow permission audit can now verify an unchanged CodeQL scanner split and exact deployment workflow renames against the trusted base. New write grants still fail validation.
+
 ## 2026-12-16
 
 ### Fixed
