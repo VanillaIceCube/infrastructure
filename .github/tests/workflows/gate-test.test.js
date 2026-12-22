@@ -77,7 +77,7 @@ test("Agent Hub runs its own checks independently of applications and Infrastruc
     assert.equal(step.with["persist-credentials"], false);
   }
   const setup = gate.steps.find(step => step.uses?.startsWith("actions/setup-node@"));
-  assert.equal(setup.with["node-version-file"], ".github/package.json");
-  assert.match(gate.steps.at(-2).run, /^npm ci --prefix \.github --ignore-scripts/);
-  assert.equal(gate.steps.at(-1).run, "npm test --prefix .github");
+  assert.equal(setup.with["node-version-file"], "package.json");
+  assert.match(gate.steps.at(-2).run, /^npm ci --ignore-scripts/);
+  assert.equal(gate.steps.at(-1).run, "npm test");
 });
