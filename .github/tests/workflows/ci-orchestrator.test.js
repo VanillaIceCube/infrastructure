@@ -38,7 +38,7 @@ test("Required CI fails closed on unacceptable gate or reviewer results", () => 
   const [step] = ci.jobs.result.steps;
   assert.equal(step.env.RESULTS, "${{ toJSON(needs) }}");
   assert.equal(step.env.REVIEW_RESULT,
-    "${{ github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}");
+    "${{ vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}");
   const shell = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
   function run(results, review = "success") {
     return spawnSync(shell, ["-e", "-c", step.run], {
@@ -48,6 +48,9 @@ test("Required CI fails closed on unacceptable gate or reviewer results", () => 
   const results = Object.fromEntries(names.map(name => [name, { result: "success" }]));
   const pass = run(results);
   assert.equal(pass.status, 0, pass.stderr);
+  const missing = { ...results };
+  delete missing["code-review"];
+  assert.match(run(missing).stderr, /PR job results are missing/);
   results["security-review"].result = "skipped";
   assert.match(run(results).stderr, /security-review: skipped \(expected success\)/);
   for (const name of ["code-review", "build-review"]) results[name].result = "skipped";
@@ -131,7 +134,6 @@ test("PR gates deliver independent results to the same three trusted reviewers",
   const security = ["codeql", "dependency-vulnerability", "dependency-malware", "secrets"];
   const code = ci.jobs["code-review"];
   const gates = ["lints", "tests", ...security];
-  const publishFromRepository = "${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}";
   for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"]]) {
     assert.equal(ci.jobs[job].uses, app ? shared("infrastructure", file) : `./.github/workflows/${file}.yml`);
     assert.equal(ci.jobs[job].with.application, app);
@@ -150,15 +152,12 @@ test("PR gates deliver independent results to the same three trusted reviewers",
     assert.deepEqual(job.needs, gates);
     assert.deepEqual(job.with, code.with);
     assert.deepEqual(job.permissions, code.permissions);
-    assert.equal(job.with.publish, publishFromRepository,
-      `${id} must use the shared reviewer publication setting`);
+    assert.equal(job.with.publish, true);
     assert.deepEqual(Object.keys(job.secrets).sort(), secrets.sort());
     for (const key of secrets) assert.equal(job.secrets[key], "${{ secrets." + key + " }}");
-    const conditions = job.if.split("&&").map(part => part.trim());
-    assert.ok(conditions.includes("github.event.pull_request.head.repo.full_name == github.repository"));
-    assert.equal(conditions.includes("always()"), true);
-    assert.ok(conditions.every(part => ["always()", "github.event_name == 'pull_request'",
-      "github.event.pull_request.head.repo.full_name == github.repository"].includes(part)));
+    const event = app ? "github.event_name == 'pull_request' && " : "";
+    assert.equal(job.if, "always() && " + event +
+      "vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository");
     assert.ok(!job["continue-on-error"]);
   }
   assert.equal(ci.jobs["security-review"].with.dependency_vulnerability_report,

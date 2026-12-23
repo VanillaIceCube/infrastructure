@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Disabled PR reviews now skip all three reviewers and model calls. Enabled reviews publish directly. CI gates and Dependabot approval requirements still apply.
 - Agent Hub tests use the root Node.js package so shared agent tools and GitHub actions resolve the same locked dependencies. The malware gate requires the matching root lockfile.
 - Dependabot Policy now listens for the renamed CI orchestrator. The previous CI title is retired.
 
