@@ -51,7 +51,7 @@ jobs:
   code-review:
     name: AI Code Review
     needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-code.yml@main
     permissions:
       actions: read
@@ -67,7 +67,7 @@ jobs:
       OBI_WAN_OPENAI_API_KEY: ${{ secrets.OBI_WAN_OPENAI_API_KEY }}
       OBI_WAN_CODE_NOBI_PRIVATE_KEY: ${{ secrets.OBI_WAN_CODE_NOBI_PRIVATE_KEY }}
     with:
-      publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
+      publish: true
       lint_result: ${{ needs.lints.result }}
       test_result: ${{ needs.tests.result }}
       codeql_result: ${{ needs.codeql.result }}
@@ -85,7 +85,7 @@ jobs:
   build-review:
     name: AI Build Sheriff Review
     needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-build.yml@main
     permissions:
       actions: read
@@ -101,7 +101,7 @@ jobs:
       LINT_EASTWOOD_OPENAI_API_KEY: ${{ secrets.LINT_EASTWOOD_OPENAI_API_KEY }}
       LINT_EASTWOOD_PRIVATE_KEY: ${{ secrets.LINT_EASTWOOD_PRIVATE_KEY }}
     with:
-      publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
+      publish: true
       lint_result: ${{ needs.lints.result }}
       test_result: ${{ needs.tests.result }}
       codeql_result: ${{ needs.codeql.result }}
@@ -119,7 +119,7 @@ jobs:
   security-review:
     name: AI Security Review
     needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-security.yml@main
     permissions:
       actions: read
@@ -135,7 +135,7 @@ jobs:
       ROBOCOP_OPENAI_API_KEY: ${{ secrets.ROBOCOP_OPENAI_API_KEY }}
       ROBOCOP_PRIVATE_KEY: ${{ secrets.ROBOCOP_PRIVATE_KEY }}
     with:
-      publish: ${{ vars.AGENT_HUB_REVIEW_PUBLISHING_ENABLED == 'true' }}
+      publish: true
       lint_result: ${{ needs.lints.result }}
       test_result: ${{ needs.tests.result }}
       codeql_result: ${{ needs.codeql.result }}
@@ -160,10 +160,11 @@ jobs:
       - name: Require independent gates and applicable reviews
         env:
           RESULTS: ${{ toJSON(needs) }}
-          REVIEW_RESULT: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}
+          REVIEW_RESULT: ${{ vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}
         run: |
           jq -e --arg review "$REVIEW_RESULT" '
-            if type != "object" or length == 0 then error("PR job results are missing") else
+            # Six gates and three reviewers must all report a result.
+            if type != "object" or length != 9 then error("PR job results are missing") else
               to_entries | map(
                 (if (.key | endswith("-review")) then $review else "success" end) as $expected
                 | select(.value.result != $expected)

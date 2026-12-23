@@ -8,7 +8,7 @@
 
 Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns PR reviews, issue classification and security alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
 
-The [CI orchestrator](../.github/workflows/ci-orchestrator.yml) calls each reviewer directly. All three jobs wait for the same applicable checks and receive identical gate results and filtered reports. Match the repository read permissions on all review and AI triage callers. Keep each publisher’s credentials separate. Agent Hub owns [evidence collection and dry runs](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md#ai-reviews).
+The [CI orchestrator](../.github/workflows/ci-orchestrator.yml) calls each reviewer directly when [PR reviews are enabled](SETUP.md#agent-switches). All three jobs wait for the same applicable checks and receive identical gate results and filtered reports. Match the repository read permissions on all review and AI triage callers. Keep each publisher’s credentials separate. Agent Hub owns [evidence collection and review publication](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md#ai-reviews).
 
 Follow FullStackTemplate’s rollout policy for shared changes. Record adoption or an owner-approved deferral for each affected repo before closing the parent ticket. Gateway and host changes also require Infrastructure’s own review and authorization. [Shared ownership and rollout](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#scope-and-ownership) · [Main-first releases](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#main-first-releases)
 
@@ -36,7 +36,7 @@ The [application validator](../.github/scripts/validate-repository.js) reads the
 
 [Issue triage](../.github/workflows/triage-issues.yml) calls Agent Hub directly. Each repository supplies `JUDEVERSE_PROJECT_TOKEN` for the [board helper](../.github/scripts/judeverse-project.js). Only classification uses `CLERK_KENT_PRIVATE_KEY` and `CLERK_KENT_OPENAI_API_KEY`. [Issue intake setup](SETUP.md#judeverse-project-intake)
 
-After Infrastructure switches workflows, update the four application callers together. Until those PRs merge, existing CI, alert scans, issue intake and deployment reporting can reference retired workflows. Check for missed runs during the transition and retry issue intake by issue number. Verify release parity before the next deployment. For rollback, restore the shared entry points before redirecting callers. [PR reviewer rollout](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-preview-and-cutover).
+After Infrastructure switches workflows, update the four application callers together. Until those PRs merge, existing CI, alert scans, issue intake and deployment reporting can reference retired workflows. Check for missed runs during the transition and retry issue intake by issue number. Verify release parity before the next deployment. For rollback, restore the shared entry points before redirecting callers. [PR reviewer rollout](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#reviewer-rollout).
 
 Callers use `@main` for Infrastructure and AgentHub’s reusable workflows. AgentHub also takes Infrastructure’s validators from `main`. Pin third-party actions and reusable workflows to full commit SHAs. Shared workflows load their own actions at the resolved workflow commit. App releases have a separate Infrastructure pin in `deploy/production/app.json`. [GitHub Actions permissions](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#managing-github-actions-permissions-for-your-repository)
 
@@ -97,7 +97,7 @@ If the wait expires, check the PR timeline and remote branch after the merge. A 
 
 ### Security-alert configuration contract
 
-Infrastructure schedules the feeds and supplies the caller’s `AI_REVIEW_*` settings, read credentials and optional `ROBOCOP_PARENT_ISSUE`. CodeQL scanning and ticket reconciliation run independently. Findings published after a feed is read are available on its next run. [Scheduled runs](WORKFLOWS.md#scheduled-runs) · [Caller setup](SETUP.md)
+Infrastructure schedules the feeds and supplies the caller’s `AGENT_HUB_SECURITY_TRIAGE_*` settings, read credentials and optional `ROBOCOP_PARENT_ISSUE`. CodeQL scanning and ticket reconciliation run independently. Findings published after a feed is read are available on its next run. [Scheduled runs](WORKFLOWS.md#scheduled-runs) · [Caller setup](SETUP.md)
 
 AgentHub owns issue matching, native field selection and recovery after a partial update. [Alert tickets and recovery](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#alert-tickets-and-recovery)
 
