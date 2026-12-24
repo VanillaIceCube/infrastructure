@@ -21,7 +21,6 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
       automation: ${{ steps.filter.outputs.automation }}
-      development: ${{ steps.filter.outputs.development }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: github.event_name != 'pull_request'
@@ -40,17 +39,6 @@ jobs:
             backend:
               - '.github/workflows/ci-orchestrator.yml'
               - 'backend/**'
-            development:
-              - '.github/workflows/ci-orchestrator.yml'
-              - 'backend/docker/Dockerfile.dockerignore'
-              - 'backend/docker/Dockerfile.hotswap.dockerignore'
-              - 'backend/docker/Dockerfile.hotswap'
-              - 'backend/pyproject.toml'
-              - 'backend/uv.lock'
-              - 'frontend/docker/Dockerfile.hotswap'
-              - 'frontend/docker/Dockerfile.dockerignore'
-              - 'frontend/docker/Dockerfile.hotswap.dockerignore'
-              - 'frontend/package*.json'
             automation:
               - '.github/**'
               - 'backend/docker/**'
@@ -257,7 +245,7 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Run frontend tests and production build
+      - name: Run frontend tests
         id: checks
         uses: ./.github/actions/run-app-checks
         env:
@@ -391,32 +379,14 @@ jobs:
     outputs:
       status: ${{ steps.checks.outputs.status || 'failure' }}
 
-  development-images:
-    name: Development image builds
-    needs: changes
-    if: needs.changes.outputs.development == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Build the backend development image
-        run: docker build --file backend/docker/Dockerfile.hotswap --tag batch2-backend-dev backend
-      - name: Build the frontend development image
-        run: docker build --file frontend/docker/Dockerfile.hotswap --tag batch2-frontend-dev frontend
-
   test-results:
     name: Test Results
     if: always() && inputs.application
-    needs: [changes, frontend-tests, backend-tests, automation-tests, development-images]
+    needs: [changes, frontend-tests, backend-tests, automation-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Require scope detection
         if: needs.changes.result != 'success'
-        run: exit 1
-      - name: Require applicable development image validation
-        if: >-
-          (needs.changes.outputs.development != 'true' && needs.changes.outputs.development != 'false') ||
-          (needs.changes.outputs.development == 'true' && needs.development-images.result != 'success')
         run: exit 1
       - name: Require applicable frontend test result
         if: >-

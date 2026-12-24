@@ -21,7 +21,7 @@ switch (process.argv[2]) {
     run("uv", ["run", "--locked", "--only-group", "dev", "ruff", "format", "--check", "."]);
     break;
   case "test-frontend":
-    if (run("npm", ["test", "--", "--maxWorkers=2"])) run("npm", ["run", "build"]);
+    run("npm", ["test", "--", "--maxWorkers=2"]);
     break;
   case "build-frontend":
     run("npm", ["run", "build"]);

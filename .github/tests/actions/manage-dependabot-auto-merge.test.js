@@ -256,10 +256,11 @@ test("an older run or attempt on the same head cannot start a new policy", async
 
 test("the workflow enable step uses its verified PR identity and the configured reviewer logins", async () => {
   const h = harness();
-  const [code, build, security] = defaultReviewerLogins;
+  const clerk = "custom-clerk[bot]";
+  h.reviews.find(review => review.user.login === "clerk-kent-bookkeeper[bot]").user.login = clerk;
   const handoff = {
     POLICY_CHECK_ID: String(h.policyCheckId), HEAD_SHA: h.pr.head.sha, PR_NUMBER: String(h.pr.number), PR_NODE_ID: h.pr.node_id,
-    OBI_WAN_REVIEWER_LOGIN: code, LINT_EASTWOOD_REVIEWER_LOGIN: build, ROBOCOP_REVIEWER_LOGIN: security,
+    OBI_WAN_REVIEWER_LOGIN: "", LINT_EASTWOOD_REVIEWER_LOGIN: "", ROBOCOP_REVIEWER_LOGIN: "", CLERK_KENT_REVIEWER_LOGIN: clerk,
   };
   const saved = Object.fromEntries(Object.keys(handoff).map(key => [key, process.env[key]]));
   try {
@@ -385,7 +386,7 @@ test("CodeQL skips follow Infrastructure path filters and consider both sides of
   await assert.rejects(h.enable(), /Required check/);
 });
 
-test("eligible Dependabot merges require the aggregate, independent checks and three reviewer jobs", async () => {
+test("eligible Dependabot merges require the aggregate, independent checks and four reviewer jobs", async () => {
   for (const name of independentChecks) {
     const h = harness();
     h.checks = h.checks.filter(check => check.name !== name);
@@ -573,11 +574,11 @@ test("policy check visibility is polled boundedly without trusting a stale head"
   await assert.rejects(moved.enable(), /head changed/);
 });
 
-test("generated apps can configure three distinct reviewer bot identities", () => {
+test("generated apps can configure four distinct reviewer bot identities", () => {
   const head = "head";
-  const logins = ["app-code[bot]", "app-build[bot]", "app-security[bot]"];
+  const logins = ["app-code[bot]", "app-build[bot]", "app-security[bot]", "app-clerk[bot]"];
   verifyReviews(logins.map((login, id) => ({ id, state: "APPROVED", commit_id: head, user: { login, type: "Bot" } })), head, logins);
-  assert.throws(() => verifyReviews([], head, ["same[bot]", "same[bot]", "other[bot]"]), /Three distinct/);
+  assert.throws(() => verifyReviews([], head, ["same[bot]", "same[bot]", "other[bot]", "clerk[bot]"]), /Four distinct/);
 });
 
 test("the policy checks the job contexts emitted by every Required CI dependency", () => {
@@ -746,11 +747,9 @@ test("application policy requires each native reviewer check and honors the matc
     const h = harness();
     h.pr.head.repo.full_name = h.pr.base.repo.full_name = "owner/notoli";
     h.context.repo.repo = "notoli";
-    const names = ["Required CI", "Lints / Detect Changes", "Lints / Lint Results", "Tests / Detect Changes",
-      "Tests / Test Results", "CodeQL / Detect CodeQL Scope", "Vulnerability / Vulnerability", "Malware / Malware",
-      "Secret scan / Gitleaks", "Tests / Development image builds",
-      "Lints / Lint Backend (Ruff)", ...reviewerContexts];
-    const direct = names.filter(name => name !== "Secret scan / Gitleaks" && name !== "Tests / Development image builds");
+    const { requiredContexts } = require("../../scripts/plan-required-checks");
+    const names = requiredContexts("notoli").filter(name => name !== policyContext);
+    const direct = names.filter(name => name !== "Secret scan / Gitleaks" && name !== "Build / Development image builds");
     h.rules[1].parameters.required_status_checks = [...direct.map(context => context === "Required CI"
       ? { context, integration_id: 15368 } : { context }),
       { context: policyContext, integration_id: 15368 }];
@@ -758,7 +757,7 @@ test("application policy requires each native reviewer check and honors the matc
       id, name, status: "completed", conclusion: "success", app: { id: 15368, slug: "github-actions" },
     }))];
     h.checks.find(check => check.name === "Lints / Lint Backend (Ruff)").conclusion = "skipped";
-    h.checks.find(check => check.name === "Tests / Development image builds").conclusion = "skipped";
+    h.checks.find(check => check.name === "Build / Development image builds").conclusion = "skipped";
     return h;
   }
   const allowed = appHarness();
@@ -782,8 +781,8 @@ test("application policy requires each native reviewer check and honors the matc
   const imageBuild = appHarness();
   imageBuild.files = [{ filename: "frontend/package-lock.json" }];
   imageBuild.dependencies = [{ "dependency-name": "semver", "dependency-type": "indirect", "dependency-version": "6.3.2" }];
-  await assert.rejects(enableAutoMerge(imageBuild), /Tests \/ Development image builds/);
-  imageBuild.checks.find(check => check.name === "Tests / Development image builds").conclusion = "success";
+  await assert.rejects(enableAutoMerge(imageBuild), /Build \/ Development image builds/);
+  imageBuild.checks.find(check => check.name === "Build / Development image builds").conclusion = "success";
   const malware = imageBuild.checks.find(check => check.name === "Malware / Malware");
   malware.status = "in_progress";
   malware.conclusion = null;

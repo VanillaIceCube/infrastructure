@@ -18,6 +18,7 @@ flowchart TD
     subgraph gates["Independent gates"]
         lints["Lints<br/>Infrastructure lint"]
         tests["Tests<br/>Gateway, release and automation"]
+        build["Build<br/>No application build required"]
         codeql["CodeQL<br/>Detect scope, then analyze selected languages<br/>and verify scoped analyzer results"]
         dependency_vulnerability["Vulnerability<br/>GitHub Dependency Review"]
         dependency_malware["Malware<br/>Changed npm and PyPI packages"]
@@ -25,20 +26,22 @@ flowchart TD
     end
     subgraph reviewers["AgentHub reviewers · same-repo PRs only"]
         code_review["AI Code Review<br/>Obi-Wan Code-nobi reviews the diff"]
-        build_review["AI Build Sheriff Review<br/>Lint Eastwood reviews lint and test evidence"]
+        build_review["AI Build Sheriff Review<br/>Lint Eastwood reviews lint, test and build evidence"]
         security_review["AI Security Review<br/>RoboCop reviews scanner evidence"]
+        bookkeeping_review["AI Bookkeeping Review<br/>Clerk Kent reviews issues, PR details and docs"]
     end
     subgraph outcome["CI result"]
         result["Required CI<br/>Require all gates and applicable reviews"]
     end
     pr --> lints
     pr --> tests
+    pr --> build
     pr --> codeql
     pr --> dependency_vulnerability
     pr --> dependency_malware
     pr --> secrets
-    lints & tests & codeql & dependency_vulnerability & dependency_malware & secrets --> code_review & build_review & security_review
-    lints & tests & codeql & dependency_vulnerability & dependency_malware & secrets & code_review & build_review & security_review --> result
+    lints & tests & build & codeql & dependency_vulnerability & dependency_malware & secrets --> code_review & build_review & security_review & bookkeeping_review
+    lints & tests & build & codeql & dependency_vulnerability & dependency_malware & secrets & code_review & build_review & security_review & bookkeeping_review --> result
     result --> pr_status["PR status<br/>Checks and review results"]
 ```
 

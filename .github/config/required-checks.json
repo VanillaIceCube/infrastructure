@@ -9,12 +9,14 @@
     "CodeQL / CodeQL Results",
     "Vulnerability / Vulnerability",
     "Malware / Malware",
-    "Secret scan / Gitleaks"
+    "Secret scan / Gitleaks",
+    "Build / Build Results"
   ],
   "reviews": [
     "AI Code Review / Obi-Wan Code-nobi code review",
     "AI Build Sheriff Review / Lint Eastwood build sheriff review",
-    "AI Security Review / RoboCop security review"
+    "AI Security Review / RoboCop security review",
+    "AI Bookkeeping Review / Clerk Kent bookkeeping review"
   ],
   "infrastructure": [
     "Lints / Infrastructure lint",
@@ -33,7 +35,9 @@
     "Tests / Frontend Tests (React)",
     "Tests / Backend Tests (Django)",
     "Tests / Automation Tests (Node)",
-    "Tests / Development image builds",
-    "Tests / Test Results"
+    "Tests / Test Results",
+    "Build / Detect Changes",
+    "Build / Frontend production build",
+    "Build / Development image builds"
   ]
 }

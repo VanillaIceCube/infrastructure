@@ -26,6 +26,14 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+  build:
+    name: Build
+    uses: ./.github/workflows/gate-build.yml
+    with:
+      application: false
+    permissions:
+      contents: read
+      pull-requests: read
   codeql:
     name: CodeQL
     uses: ./.github/workflows/gate-codeql.yml
@@ -50,7 +58,7 @@ jobs:
     uses: ./.github/workflows/gate-secrets.yml
   code-review:
     name: AI Code Review
-    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
+    needs: [lints, tests, build, codeql, dependency-vulnerability, dependency-malware, secrets]
     if: always() && vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-code.yml@main
     permissions:
@@ -70,6 +78,8 @@ jobs:
       publish: true
       lint_result: ${{ needs.lints.result }}
       test_result: ${{ needs.tests.result }}
+      build_result: ${{ needs.build.result }}
+      build_scope: ${{ needs.build.outputs.scope }}
       codeql_result: ${{ needs.codeql.result }}
       codeql_scope_status: ${{ needs.codeql.outputs.scope_status }}
       codeql_scope_python: ${{ needs.codeql.outputs.scope_python }}
@@ -84,7 +94,7 @@ jobs:
 
   build-review:
     name: AI Build Sheriff Review
-    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
+    needs: [lints, tests, build, codeql, dependency-vulnerability, dependency-malware, secrets]
     if: always() && vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-build.yml@main
     permissions:
@@ -104,6 +114,8 @@ jobs:
       publish: true
       lint_result: ${{ needs.lints.result }}
       test_result: ${{ needs.tests.result }}
+      build_result: ${{ needs.build.result }}
+      build_scope: ${{ needs.build.outputs.scope }}
       codeql_result: ${{ needs.codeql.result }}
       codeql_scope_status: ${{ needs.codeql.outputs.scope_status }}
       codeql_scope_python: ${{ needs.codeql.outputs.scope_python }}
@@ -118,7 +130,7 @@ jobs:
 
   security-review:
     name: AI Security Review
-    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets]
+    needs: [lints, tests, build, codeql, dependency-vulnerability, dependency-malware, secrets]
     if: always() && vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     uses: VanillaIceCube/agent-hub/.github/workflows/review-security.yml@main
     permissions:
@@ -138,6 +150,45 @@ jobs:
       publish: true
       lint_result: ${{ needs.lints.result }}
       test_result: ${{ needs.tests.result }}
+      build_result: ${{ needs.build.result }}
+      build_scope: ${{ needs.build.outputs.scope }}
+      codeql_result: ${{ needs.codeql.result }}
+      codeql_scope_status: ${{ needs.codeql.outputs.scope_status }}
+      codeql_scope_python: ${{ needs.codeql.outputs.scope_python }}
+      codeql_scope_javascript: ${{ needs.codeql.outputs.scope_javascript }}
+      codeql_scope_actions: ${{ needs.codeql.outputs.scope_actions }}
+      dependency_vulnerability_result: ${{ needs.dependency-vulnerability.result }}
+      dependency_vulnerability_report: ${{ needs.dependency-vulnerability.outputs.vulnerability_report }}
+      dependency_malware_result: ${{ needs.dependency-malware.result }}
+      dependency_malware_report: ${{ needs.dependency-malware.outputs.malware_report }}
+      secret_scan_result: ${{ needs.secrets.result }}
+      secret_scan_report: ${{ needs.secrets.outputs.report }}
+
+  bookkeeping-review:
+    name: AI Bookkeeping Review
+    needs: [lints, tests, build, codeql, dependency-vulnerability, dependency-malware, secrets]
+    if: always() && vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    uses: VanillaIceCube/agent-hub/.github/workflows/review-bookkeeping.yml@main
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      deployments: read
+      issues: read
+      pull-requests: read
+      security-events: read
+      statuses: read
+      vulnerability-alerts: read
+    secrets:
+      JUDEVERSE_PROJECT_TOKEN: ${{ secrets.JUDEVERSE_PROJECT_TOKEN }}
+      CLERK_KENT_OPENAI_API_KEY: ${{ secrets.CLERK_KENT_OPENAI_API_KEY }}
+      CLERK_KENT_PRIVATE_KEY: ${{ secrets.CLERK_KENT_PRIVATE_KEY }}
+    with:
+      publish: true
+      lint_result: ${{ needs.lints.result }}
+      test_result: ${{ needs.tests.result }}
+      build_result: ${{ needs.build.result }}
+      build_scope: ${{ needs.build.outputs.scope }}
       codeql_result: ${{ needs.codeql.result }}
       codeql_scope_status: ${{ needs.codeql.outputs.scope_status }}
       codeql_scope_python: ${{ needs.codeql.outputs.scope_python }}
@@ -152,7 +203,7 @@ jobs:
 
   result:
     name: Required CI
-    needs: [lints, tests, codeql, dependency-vulnerability, dependency-malware, secrets, code-review, build-review, security-review]
+    needs: [lints, tests, build, codeql, dependency-vulnerability, dependency-malware, secrets, code-review, build-review, security-review, bookkeeping-review]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -163,8 +214,10 @@ jobs:
           REVIEW_RESULT: ${{ vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && 'success' || 'skipped' }}
         run: |
           jq -e --arg review "$REVIEW_RESULT" '
-            # Six gates and three reviewers must all report a result.
-            if type != "object" or length != 9 then error("PR job results are missing") else
+            # Seven gates and four reviewers must all report a result.
+            if type != "object" or length != 11 then error("PR job results are missing")
+            elif .build.result == "success" and (.build.outputs.scope != "required" and .build.outputs.scope != "not-applicable")
+            then error("Build scope is missing or invalid") else
               to_entries | map(
                 (if (.key | endswith("-review")) then $review else "success" end) as $expected
                 | select(.value.result != $expected)
