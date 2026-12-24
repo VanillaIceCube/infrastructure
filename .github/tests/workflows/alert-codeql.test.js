@@ -21,7 +21,7 @@ test("the daily codeql run sends only its own feed and RoboCop credentials to tr
   assert.deepEqual(job.with, { feed: "codeql", publish: true });
   assert.deepEqual(job.secrets, {
     ROBOCOP_PRIVATE_KEY: "${{ secrets.ROBOCOP_PRIVATE_KEY }}",
-    ROBOCOP_OPENAI_API_KEY: "${{ secrets.ROBOCOP_OPENAI_API_KEY }}",
+    ROBOCOP_OPENAI_API_KEY: "${{ secrets.ROBOCOP_TRIAGE_OPENAI_API_KEY }}",
   });
   assert.equal(workflow.on.workflow_dispatch.inputs.scan_only.default, false);
   assert.equal(job.if, "github.event_name == 'schedule' || !inputs.scan_only");
