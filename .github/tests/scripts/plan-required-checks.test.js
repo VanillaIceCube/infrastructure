@@ -57,3 +57,18 @@ test("only Agent Hub replaces Workflow lint with independent lint and test check
   }
   assert.throws(() => planRequiredChecks("infrastructure", ruleset), /Review the existing requirement/);
 });
+
+test("only applications replace the old development image job with scoped Build checks", () => {
+  const context = "Tests / Development image builds";
+  const ruleset = { enforcement: "active", rules: [{ type: "required_status_checks",
+    parameters: { required_status_checks: [{ context, integration_id: 15368 }] } }] };
+  const plan = planRequiredChecks("notoli", ruleset);
+  assert.deepEqual(plan.retire, [context]);
+  assert.deepEqual(plan.add.filter(name => name.startsWith("Build / ")).sort(), [
+    "Build / Build Results", "Build / Detect Changes", "Build / Development image builds", "Build / Frontend production build",
+  ]);
+  assert.ok(plan.add.includes("AI Bookkeeping Review / Clerk Kent bookkeeping review"));
+  for (const repo of ["agent-hub", "infrastructure"]) {
+    assert.throws(() => planRequiredChecks(repo, ruleset), /Review the existing requirement/);
+  }
+});

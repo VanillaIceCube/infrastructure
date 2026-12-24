@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-24
+
+### Added
+
+- A shared Build gate checks production frontend bundles and development images independently of Tests. Required CI and Dependabot now account for Build and Clerk Kent’s bookkeeping review. Dependabot checks the full application profile even if a branch rule is missing.
+
 ## 2026-12-22
 
 ### Changed

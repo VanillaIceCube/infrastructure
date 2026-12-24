@@ -45,6 +45,7 @@ jobs:
       - name: Verify the head and enforce Dependabot policy
         uses: ./.github/actions/manage-dependabot-auto-merge
         with:
-          obi_wan_reviewer_login: ${{ vars.OBI_WAN_REVIEWER_LOGIN || 'obi-wan-code-nobi-reviewer[bot]' }}
-          lint_eastwood_reviewer_login: ${{ vars.LINT_EASTWOOD_REVIEWER_LOGIN || 'lint-eastwood-build-sheriff[bot]' }}
-          robocop_reviewer_login: ${{ vars.ROBOCOP_REVIEWER_LOGIN || 'robocop-security-officer[bot]' }}
+          obi_wan_reviewer_login: ${{ vars.OBI_WAN_REVIEWER_LOGIN }}
+          lint_eastwood_reviewer_login: ${{ vars.LINT_EASTWOOD_REVIEWER_LOGIN }}
+          clerk_kent_reviewer_login: ${{ vars.CLERK_KENT_REVIEWER_LOGIN }}
+          robocop_reviewer_login: ${{ vars.ROBOCOP_REVIEWER_LOGIN }}

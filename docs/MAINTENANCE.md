@@ -8,7 +8,7 @@
 
 Infrastructure owns the shared CI gates, scanners, Dependabot merge policy and release tooling. This repo deploys the shared gateway. Applications own their test suites and production configuration. AgentHub owns PR reviews, issue classification and security alert triage. [Shared CI contracts](MAINTENANCE.md#shared-ci-for-applications) · [Reviewer contracts](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#-reviewers-and-alert-triage)
 
-The [CI orchestrator](../.github/workflows/ci-orchestrator.yml) calls each reviewer directly when [PR reviews are enabled](SETUP.md#agent-switches). All three jobs wait for the same applicable checks and receive identical gate results and filtered reports. Match the repository read permissions on all review and AI triage callers. Keep each publisher’s credentials separate. Agent Hub owns [evidence collection and review publication](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md#ai-reviews).
+The [CI orchestrator](../.github/workflows/ci-orchestrator.yml) calls each reviewer directly when [PR reviews are enabled](SETUP.md#agent-switches). All four jobs wait for the same applicable checks and receive identical gate results and filtered reports. Match the repository read permissions on all review and AI triage callers. Keep each publisher’s credentials separate. Agent Hub owns [evidence collection and review publication](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/WORKFLOWS.md#ai-reviews).
 
 Follow FullStackTemplate’s rollout policy for shared changes. Record adoption or an owner-approved deferral for each affected repo before closing the parent ticket. Gateway and host changes also require Infrastructure’s own review and authorization. [Shared ownership and rollout](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#scope-and-ownership) · [Main-first releases](https://github.com/VanillaIceCube/fullstack-template/blob/main/docs/MAINTENANCE.md#main-first-releases)
 
@@ -16,12 +16,15 @@ Follow FullStackTemplate’s rollout policy for shared changes. Record adoption 
 
 ## 🔗 Shared CI for applications
 
-All six repositories call the same lint and test gates. Applications pass `application: true`. Infrastructure and Agent Hub pass `false`. For those callers, the gates use the base repository name to select the suite. Agent Hub runs workflow lint and permission audits separately from its Node.js tests. Its test job reads the Node version and installs dependencies from the Agent Hub repository root. The lint job uses Infrastructure’s own tools under `.github/`. Infrastructure runs its own lint, gateway, release and automation checks. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
+All six repositories call the same lint, test and build gates. Applications pass `application: true`. Infrastructure and Agent Hub pass `false`. For those callers, the gates use the base repository name to select the suite. Agent Hub runs workflow lint and permission audits separately from its Node.js tests. Its test job reads the Node version and installs dependencies from the Agent Hub repository root. The lint job uses Infrastructure’s own tools under `.github/`. Infrastructure runs its own lint, gateway, release and automation checks. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
+
+FullStackTemplate, Notoli, MacroMapper and Mera Mera no Mi Chest build the production frontend for changes under `frontend/`. Changes to the selected development Dockerfiles, ignore files, backend dependency manifests or frontend package manifests build both development images. Editing `ci-orchestrator.yml` selects both jobs. The gate never publishes images or deploys. Agent Hub and Infrastructure report that no application build applies. Inspect **Build / Build Results** for scope and the affected child job for the first failing step.
 
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
 | Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Requires every applicable lint check to pass. Auto-fix requires an eligible same-repository branch at the event head. |
 | Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Requires the caller’s applicable test suites to pass. Reviewers use the job result, logs and failure artifacts. |
+| Build | [gate-build.yml](../.github/workflows/gate-build.yml) | Runs applicable builds independently of Tests. Returns `required` or `not-applicable` with a successful result. A missing, cancelled or failed required build blocks Required CI. |
 | CodeQL | [gate-codeql.yml](../.github/workflows/gate-codeql.yml) | Selects Python, JavaScript/TypeScript and Actions analysis. Returns the scope decision and language flags. |
 | Vulnerability | [gate-vulnerability.yml](../.github/workflows/gate-vulnerability.yml) | Runs Dependency Review and returns a bounded report. A failed scanner still fails the gate. |
 | Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Loads the scanner and dependency manifests from the Infrastructure workflow commit. Fetches the caller’s exact base and head into a separate bare Git repository and reads their npm and Python lockfiles as data. The Agent Hub root package requires a matching lockfile. Requires only `contents: read`. |
@@ -58,7 +61,9 @@ Use the architecture guide for action and script filenames, test placement, and 
 
 Use the [required check profiles](../.github/config/required-checks.json) to configure GitHub Actions contexts on `main`. All JudeVerse repositories use the common and reviewer profiles. FullStackTemplate, Notoli, MacroMapper, and Mera Mera no Mi Chest also use the application profile. Infrastructure and AgentHub each add their own checks. AgentHub selects CodeQL scope from the repository tree. Preserve the existing PR-only bypass in each ruleset.
 
-`Required CI` runs in each repository’s PR orchestrator and fails on missing, failed, cancelled, or unexpectedly skipped results. Application lint and test summaries and `CodeQL Results` validate scoped child jobs. Fork PRs run independent gates without reviewer credentials. Scheduled alerts, deployments, and the conditional standalone Code Scanning `CodeQL` status stay outside the required profiles.
+For the Build and bookkeeping rollout, coordinate both shared providers and the six callers. Verify Clerk Kent’s App permissions and reviewer credentials in both secret stores first. Confirm the new contexts on fresh PRs before applying the profile changes. Replace `Tests / Development image builds` with the application Build checks. All repositories need `Build / Build Results` and `AI Bookkeeping Review / Clerk Kent bookkeeping review`.
+
+`Required CI` runs in each repository’s PR orchestrator and fails on missing, failed, cancelled, or unexpectedly skipped results. Application lint, test and build summaries and `CodeQL Results` validate scoped child jobs. Fork PRs run independent gates without reviewer credentials. Scheduled alerts, deployments, and the conditional standalone Code Scanning `CodeQL` status stay outside the required profiles.
 
 From the Infrastructure checkout, preview additions, retirements, and GitHub Actions bindings for each main ruleset.
 
@@ -81,9 +86,9 @@ If this happens, leave the PR open. Check the run, head and suite IDs. For an ol
 
 Give each CodeQL analyzer a literal job name. GitHub can report the unevaluated name expression for a skipped job, and Dependabot Policy looks up the check by its exact name.
 
-The policy uses the changed paths returned by GitHub. An empty list selects no file-specific checks. Fetch errors propagate, and the policy still requires the independent gates and current-head reviewer approvals.
+Dependabot uses the [required check profiles](../.github/config/required-checks.json) and checks paths returned by GitHub. The [auto-merge action](../.github/actions/manage-dependabot-auto-merge/manage-dependabot-auto-merge.js) supplies the default reviewer logins when caller variables are empty. An empty list selects no file-specific checks. Fetch errors propagate, and the policy still requires the independent gates and current-head reviewer approvals.
 
-The follow-up resolves a successful CI run to its open PR into `main`. Every repo must require `Required CI` from GitHub Actions. The policy checks the signed Dependabot commit, required checks and all three reviewers’ approvals on that head before requesting native auto-merge with `expectedHeadOid`. An open alert on an updated package blocks auto-merge if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion requires separate owner authorization. [Repository configuration](SETUP.md)
+The follow-up resolves a successful CI run to its open PR into `main`. Every repo must require `Required CI` from GitHub Actions. The policy checks the signed Dependabot commit, required checks and all four reviewers’ approvals on that head before requesting native auto-merge with `expectedHeadOid`. An open alert on an updated package blocks auto-merge if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion requires separate owner authorization. [Repository configuration](SETUP.md)
 
 Patch, minor and major updates can qualify individually or in groups. Every member needs valid signed metadata. When Dependabot omits the update type, the policy accepts only these cases under the same checks and approvals.
 
@@ -148,4 +153,4 @@ Declare the public inputs in `action.yml` and pass each credential only to the s
 
 [setup-uv.js](../.github/actions/setup-uv/setup-uv.js) pins the Linux x64 wheel version and SHA-256. Pip requires that exact hash, accepts only wheels and installs no dependencies. Review the wheel version and hash together. The project directory defaults to `backend`. Infrastructure passes `.` for its own tooling and `subject/backend` in shared application jobs. The `only-dev` input selects the locked development tools for automation jobs.
 
-The three reviewers and RoboCop alert feeds use [AgentHub’s action contracts](https://github.com/VanillaIceCube/agent-hub/tree/main/.github/actions).
+The four reviewers and RoboCop alert feeds use [AgentHub’s action contracts](https://github.com/VanillaIceCube/agent-hub/tree/main/.github/actions).

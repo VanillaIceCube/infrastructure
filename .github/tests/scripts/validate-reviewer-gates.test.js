@@ -22,13 +22,16 @@ test("audit accepts the actual GitHub check-runs API representation", () => {
       },
     ],
   };
+  // The API captures predate Clerk Kent. Exercise the additional check with the same response shape.
+  const clerk = { name: "AI Bookkeeping Review / Clerk Kent bookkeeping review", status: "completed", conclusion: "success" };
+  const passing = [...captured.check_runs, clerk];
   assert.deepEqual(
-    captured.check_runs.map((check) => check.name),
+    passing.map((check) => check.name),
     requiredReviewerContexts,
   );
-  assert.deepEqual(reviewerGateProblems(ruleset, captured.check_runs), []);
+  assert.deepEqual(reviewerGateProblems(ruleset, passing), []);
   const blocked = require("../fixtures/github-check-runs-failing.json");
-  assert.deepEqual(reviewerGateProblems(ruleset, blocked.check_runs), [
+  assert.deepEqual(reviewerGateProblems(ruleset, [...blocked.check_runs, clerk]), [
     "Reviewer not successful: AI Build Sheriff Review / Lint Eastwood build sheriff review (completed/failure)",
     "Reviewer not successful: AI Security Review / RoboCop security review (completed/failure)",
   ]);
