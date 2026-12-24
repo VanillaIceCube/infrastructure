@@ -101,3 +101,7 @@ flowchart TD
 Each local alert workflow calls Agent Hub’s [security triage workflow](https://github.com/VanillaIceCube/agent-hub/blob/main/.github/workflows/triage-security.yml) with its own feed. The local issue workflow listens for GitHub issue events instead.
 
 In the repository’s **Actions** tab, select the alert workflow and run it on `main`. **Alert · Vulnerability** and **Alert · Malware** reconcile their feeds with the repository’s tickets. For **Alert · CodeQL**, enable `scan_only` to run a full scan and upload results. Leave it disabled to reconcile existing CodeQL alerts with tickets.
+
+## Checking review delivery
+
+When checking a pull request, compare the commit shown on each review with the latest PR head. A review of an earlier commit does not verify a later change.
