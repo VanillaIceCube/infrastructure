@@ -27,18 +27,14 @@ test("the privileged workflow gives the policy only the trusted checkouts and co
   assert.equal(subject.with.ref, "${{ github.sha }}");
   assert.equal(subject.with.path, "subject");
   assert.equal(run.uses, "./.github/actions/manage-dependabot-auto-merge");
-  for (const [key, name] of Object.entries({
-    obi_wan_reviewer_login: "obi-wan-code-nobi-reviewer[bot]",
-    lint_eastwood_reviewer_login: "lint-eastwood-build-sheriff[bot]",
-    robocop_reviewer_login: "robocop-security-officer[bot]",
-  })) {
-    assert.equal(run.with[key], "${{ vars." + key.toUpperCase() + " || '" + name + "' }}");
+  for (const role of ["obi_wan", "lint_eastwood", "clerk_kent", "robocop"]) {
+    assert.equal(run.with[role + "_reviewer_login"], "${{ vars." + role.toUpperCase() + "_REVIEWER_LOGIN }}");
   }
   assert.doesNotMatch(JSON.stringify(workflow), /secrets\.|download-artifact|actions\/cache|GITHUB_EVENT_PATH/);
   const ci = YAML.parse(fs.readFileSync(path.join(__dirname, "../../workflows/ci-orchestrator.yml"), "utf8"));
   assert.doesNotMatch(JSON.stringify(ci), /ci-auto-merge.yml/);
   assert.deepEqual(ci.jobs.result.needs, [
-    "lints", "tests", "codeql", "dependency-vulnerability", "dependency-malware", "secrets",
-    "code-review", "build-review", "security-review",
+    "lints", "tests", "build", "codeql", "dependency-vulnerability", "dependency-malware", "secrets",
+    "code-review", "build-review", "security-review", "bookkeeping-review",
   ]);
 });

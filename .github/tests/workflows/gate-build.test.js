@@ -16,6 +16,7 @@ test("builds run independently from frontend tests and never publish images", ()
   const command = job => job.steps.find(step => step.id === "checks").with.check;
   assert.equal(command(tests.jobs["frontend-tests"]), "test-frontend");
   assert.equal(command(build.jobs["frontend-build"]), "build-frontend");
+  assert.equal(tests.jobs["development-images"], undefined);
   assert.equal(build.jobs["frontend-build"].needs, "changes");
   assert.equal(build.jobs["development-images"].needs, "changes");
   assert.doesNotMatch(JSON.stringify(build), /docker push|packages: write/);

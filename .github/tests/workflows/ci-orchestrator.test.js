@@ -27,8 +27,8 @@ test("CI and CD follow-ups subscribe to their own workflow titles", () => {
 });
 
 test("Required CI fails closed on unacceptable gate or reviewer results", () => {
-  const names = ["lints", "tests", "codeql", "dependency-vulnerability", "secrets",
-    "code-review", "build-review", "security-review", "dependency-malware"];
+  const names = ["lints", "tests", "build", "codeql", "dependency-vulnerability", "secrets",
+    "code-review", "build-review", "security-review", "bookkeeping-review", "dependency-malware"];
   assert.equal(ci.jobs.result.name, "Required CI");
   assert.equal(ci.jobs.result.if, "always()");
   assert.deepEqual(ci.jobs.result.permissions, {});
@@ -46,14 +46,23 @@ test("Required CI fails closed on unacceptable gate or reviewer results", () => 
     });
   }
   const results = Object.fromEntries(names.map(name => [name, { result: "success" }]));
+  assert.match(run(results).stderr, /Build scope is missing/);
+  results.build.outputs = { scope: "not-applicable" };
+  assert.equal(run(results).status, 0);
+  results.build.outputs.scope = "required";
   const pass = run(results);
   assert.equal(pass.status, 0, pass.stderr);
+  for (const name of ["build", "tests", "bookkeeping-review"]) {
+    const failed = run({ ...results, [name]: { result: "failure" } });
+    assert.notEqual(failed.status, 0);
+    assert.ok(failed.stderr.includes(name + ": failure"));
+  }
   const missing = { ...results };
   delete missing["code-review"];
   assert.match(run(missing).stderr, /PR job results are missing/);
   results["security-review"].result = "skipped";
   assert.match(run(results).stderr, /security-review: skipped \(expected success\)/);
-  for (const name of ["code-review", "build-review"]) results[name].result = "skipped";
+  for (const name of ["code-review", "build-review", "bookkeeping-review"]) results[name].result = "skipped";
   assert.equal(run(results, "skipped").status, 0);
   results["dependency-malware"].result = "failure";
   results.secrets = {};
@@ -127,20 +136,21 @@ test("the Actions upload omits only accepted shared workflow findings", t => {
   assert.deepEqual(JSON.parse(fs.readFileSync(report)), { runs: [{ ...metadata, results: keep }, metadata] });
 });
 
-test("PR gates deliver independent results to the same three trusted reviewers", () => {
+test("PR gates deliver independent results to the same four trusted reviewers", () => {
   assert.deepEqual(ci.on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review"]);
   assert.deepEqual(ci.on.pull_request["branches-ignore"], ["env-prod"]);
   assert.deepEqual(Object.keys(ci.on), ["pull_request"]);
   const security = ["codeql", "dependency-vulnerability", "dependency-malware", "secrets"];
   const code = ci.jobs["code-review"];
-  const gates = ["lints", "tests", ...security];
-  for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"]]) {
+  const gates = ["lints", "tests", "build", ...security];
+  for (const [job, file] of [["lints", "gate-lint"], ["tests", "gate-test"], ["build", "gate-build"]]) {
     assert.equal(ci.jobs[job].uses, app ? shared("infrastructure", file) : `./.github/workflows/${file}.yml`);
     assert.equal(ci.jobs[job].with.application, app);
   }
   for (const [id, file, name, secrets] of [
     ["code-review", "review-code", "AI Code Review", ["OBI_WAN_OPENAI_API_KEY", "OBI_WAN_CODE_NOBI_PRIVATE_KEY"]],
     ["build-review", "review-build", "AI Build Sheriff Review", ["LINT_EASTWOOD_OPENAI_API_KEY", "LINT_EASTWOOD_PRIVATE_KEY"]],
+    ["bookkeeping-review", "review-bookkeeping", "AI Bookkeeping Review", ["CLERK_KENT_OPENAI_API_KEY", "CLERK_KENT_PRIVATE_KEY", "JUDEVERSE_PROJECT_TOKEN"]],
     ["security-review", "review-security", "AI Security Review", ["ROBOCOP_OPENAI_API_KEY", "ROBOCOP_PRIVATE_KEY"]],
   ]) {
     const job = ci.jobs[id];

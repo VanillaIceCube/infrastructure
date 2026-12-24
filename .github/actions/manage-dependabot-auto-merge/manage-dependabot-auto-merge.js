@@ -2,17 +2,20 @@
 
 const { treeLanguages } = require("../../scripts/set-codeql-scope");
 const requiredChecks = require("../../config/required-checks.json");
+const { scopedChecks: appScopedChecks } = require("./check-dependabot-skip-scope");
 const { requiredContexts } = require("../../scripts/plan-required-checks");
 const { spawnSync } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const path = require("node:path");
 const policyContext = "Dependabot Policy";
 
-const defaultReviewerLogins = [
-  "obi-wan-code-nobi-reviewer[bot]",
-  "lint-eastwood-build-sheriff[bot]",
-  "robocop-security-officer[bot]",
-];
+const reviewerDefaults = {
+  OBI_WAN_REVIEWER_LOGIN: "obi-wan-code-nobi-reviewer[bot]",
+  LINT_EASTWOOD_REVIEWER_LOGIN: "lint-eastwood-build-sheriff[bot]",
+  ROBOCOP_REVIEWER_LOGIN: "robocop-security-officer[bot]",
+  CLERK_KENT_REVIEWER_LOGIN: "clerk-kent-bookkeeper[bot]",
+};
+const defaultReviewerLogins = Object.values(reviewerDefaults);
 const codeqlChecks = {
   python: "CodeQL / Analyze Python",
   javascript: "CodeQL / Analyze JavaScript/TypeScript",
@@ -21,20 +24,12 @@ const codeqlChecks = {
 const scopedChecks = new Set(Object.values(codeqlChecks));
 const independentChecks = requiredContexts("infrastructure").filter(name => name !== policyContext);
 
-const developmentImages = "Tests / Development image builds";
-const appChecks = [
-  "Lints / Detect Changes", "Lints / Lint Results", "Tests / Detect Changes",
-  "Tests / Test Results", developmentImages, "CodeQL / Detect CodeQL Scope",
-  "Vulnerability / Vulnerability", "Malware / Malware", "Secret scan / Gitleaks",
-];
-const appScopedChecks = new Set([
-  ...scopedChecks, "Lints / Lint Frontend (ESLint + Prettier)", "Lints / Lint Backend (Ruff)",
-  "Tests / Frontend Tests (React)", "Tests / Backend Tests (Django)", "Tests / Automation Tests (Node)", developmentImages,
-]);
-
 function repositoryChecks(repo, headSha) {
   if (repo === "infrastructure") return { independentChecks, scopedChecks };
-  if (repo !== "agent-hub") return { independentChecks: appChecks, scopedChecks: appScopedChecks, requireIndividualReviews: true };
+  const checks = requiredContexts(repo).filter(name => name !== policyContext);
+  if (repo !== "agent-hub") {
+    return { independentChecks: checks, scopedChecks: appScopedChecks, requireIndividualReviews: true };
+  }
 
   // AgentHub scans every language present at the PR head.
   if (!/^[a-f0-9]{40}$/.test(headSha)) throw new Error("Expected a full PR head SHA");
@@ -43,9 +38,7 @@ function repositoryChecks(repo, headSha) {
   for (const language of ["python", "javascript"]) {
     if (!languages[language]) outOfScope.add(codeqlChecks[language]);
   }
-  const checks = requiredContexts(repo)
-    .filter(name => name !== policyContext && !outOfScope.has(name));
-  return { independentChecks: checks, scopedChecks: new Set(), outOfScope };
+  return { independentChecks: checks.filter(name => !outOfScope.has(name)), scopedChecks: new Set(), outOfScope };
 }
 
 function trusted(pr, repository) {
@@ -55,9 +48,9 @@ function trusted(pr, repository) {
 }
 
 function verifyReviews(reviews, head, reviewerLogins = defaultReviewerLogins) {
-  if (reviewerLogins.length !== 3 || new Set(reviewerLogins).size !== 3 ||
+  if (reviewerLogins.length !== defaultReviewerLogins.length || new Set(reviewerLogins).size !== reviewerLogins.length ||
       !reviewerLogins.every((login) => /^[\w-]+\[bot\]$/.test(login))) {
-    throw new Error("Three distinct configured reviewer bot logins are required");
+    throw new Error("Four distinct configured reviewer bot logins are required");
   }
   const latest = new Map();
   for (const review of [...reviews].sort((a, b) => a.id - b.id)) {
@@ -330,7 +323,7 @@ async function checkAndEnable({ github, context, core }) {
   const env = process.env;
   return enableAutoMerge({ github, context, core, policyCheckId: Number(env.POLICY_CHECK_ID),
     expected: { number: Number(env.PR_NUMBER), headSha: env.HEAD_SHA, nodeId: env.PR_NODE_ID },
-    reviewerLogins: [env.OBI_WAN_REVIEWER_LOGIN, env.LINT_EASTWOOD_REVIEWER_LOGIN, env.ROBOCOP_REVIEWER_LOGIN],
+    reviewerLogins: Object.entries(reviewerDefaults).map(([key, login]) => env[key] || login),
   });
 }
 

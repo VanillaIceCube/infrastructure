@@ -39,7 +39,7 @@ test("requires checks for changes to the auto-merge and CI workflows", () => {
 test("matches changed files against lint and test filters", () => {
   const automation = "Tests / Automation Tests (Node)";
   const frontend = "Tests / Frontend Tests (React)";
-  const development = "Tests / Development image builds";
+  const development = "Build / Development image builds";
   assert.equal(scopeAllowsSkip(automation, ["frontend/package.json"]), true);
   assert.equal(scopeAllowsSkip(frontend, ["frontend/package.json"]), false);
   for (const file of [".github/package.json", ".github/package-lock.json"]) {
@@ -50,6 +50,7 @@ test("matches changed files against lint and test filters", () => {
     ["Lints / Lint Frontend (ESLint + Prettier)", "frontend/package.json"],
     ["Lints / Lint Backend (Ruff)", "backend/uv.lock"],
     ["Tests / Frontend Tests (React)", "frontend/package-lock.json"],
+    ["Build / Frontend production build", "frontend/src/app.js"],
     ["Tests / Backend Tests (Django)", "backend/config/settings.py"],
     ["Tests / Automation Tests (Node)", "backend/docker/Dockerfile.hotswap"],
     [development, "backend/docker/Dockerfile.hotswap"],
