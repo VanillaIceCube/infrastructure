@@ -1,0 +1,154 @@
+name: Gate · Build
+
+on:
+  workflow_call:
+    inputs:
+      application:
+        description: Run path-scoped application builds.
+        type: boolean
+        required: true
+    outputs:
+      scope:
+        description: Whether any application build was required.
+        value: ${{ jobs.results.outputs.scope }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  changes:
+    name: Detect Changes
+    if: inputs.application
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      development: ${{ steps.filter.outputs.development }}
+    steps:
+      - name: Detect application changes
+        id: filter
+        uses: dorny/paths-filter@f3360c560367c9daf72b88c0e6164162034c5721 # v4
+        with:
+          filters: |
+            frontend:
+              - '.github/workflows/ci-orchestrator.yml'
+              - 'frontend/**'
+            development:
+              - '.github/workflows/ci-orchestrator.yml'
+              - 'backend/docker/Dockerfile.dockerignore'
+              - 'backend/docker/Dockerfile.hotswap.dockerignore'
+              - 'backend/docker/Dockerfile.hotswap'
+              - 'backend/pyproject.toml'
+              - 'backend/uv.lock'
+              - 'frontend/docker/Dockerfile.hotswap'
+              - 'frontend/docker/Dockerfile.dockerignore'
+              - 'frontend/docker/Dockerfile.hotswap.dockerignore'
+              - 'frontend/package*.json'
+
+  frontend-build:
+    name: Frontend production build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: subject/frontend
+    steps:
+      - name: Check out the workflow implementation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          path: subject
+
+      - name: Require a Node version in the frontend manifest
+        run: jq -e '.engines.node | strings | test("\\S") and (test("[\r\n]") | not)' package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: subject/frontend/package.json
+          cache: "npm"
+          cache-dependency-path: "subject/frontend/package-lock.json"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend for production
+        id: checks
+        uses: ./.github/actions/run-app-checks
+        env:
+          CI: true
+        with:
+          check: build-frontend
+          working_directory: subject/frontend
+
+      - name: Retain bounded failure diagnostics
+        if: always() && steps.checks.outputs.status != 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: failure-diagnostics-${{ github.job }}
+          path: 'subject/**/*_output.bounded.txt'
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Require a successful build
+        if: steps.checks.outputs.status != 'success'
+        run: exit 1
+
+  development-images:
+    name: Development image builds
+    needs: changes
+    if: needs.changes.outputs.development == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build the backend development image
+        run: docker build --file backend/docker/Dockerfile.hotswap --tag judeverse-backend-dev backend
+      - name: Build the frontend development image
+        run: docker build --file frontend/docker/Dockerfile.hotswap --tag judeverse-frontend-dev frontend
+
+  results:
+    name: Build Results
+    needs: [changes, frontend-build, development-images]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      scope: ${{ steps.check.outputs.scope }}
+    steps:
+      - name: Require every applicable build
+        id: check
+        env:
+          APPLICATION: ${{ inputs.application }}
+          DETECTION: ${{ needs.changes.result }}
+          FRONTEND: ${{ needs.changes.outputs.frontend }}
+          IMAGES: ${{ needs.changes.outputs.development }}
+          FRONTEND_RESULT: ${{ needs.frontend-build.result }}
+          IMAGE_RESULT: ${{ needs.development-images.result }}
+        run: |
+          if [[ "$APPLICATION" == false ]]; then
+            echo "No application builds in this repository." >> "$GITHUB_STEP_SUMMARY"
+            echo "scope=not-applicable" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$DETECTION" == success ]] || { echo "::error::Build scope unavailable"; exit 1; }
+          scope=not-applicable
+          check_build() {
+            case "$2:$3" in
+              true:success) scope=required ;;
+              false:skipped) ;;
+              *) echo "::error::$1 scope=$2, result=$3"; exit 1 ;;
+            esac
+            echo "$1 — $3" >> "$GITHUB_STEP_SUMMARY"
+          }
+          check_build "Frontend" "$FRONTEND" "$FRONTEND_RESULT"
+          check_build "Development images" "$IMAGES" "$IMAGE_RESULT"
+          echo "scope=$scope" >> "$GITHUB_OUTPUT"

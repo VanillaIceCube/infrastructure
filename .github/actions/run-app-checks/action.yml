@@ -1,8 +1,8 @@
 name: Run application checks
-description: Run one lint or test suite, report its status and save bounded diagnostics.
+description: Run one lint, test or build suite, report its status and save bounded diagnostics.
 inputs:
   check:
-    description: The application lint or test command to run.
+    description: The application lint, test or build command to run.
     required: true
   working_directory:
     description: App root or component directory in the subject checkout.

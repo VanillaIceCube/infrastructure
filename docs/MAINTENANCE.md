@@ -18,10 +18,13 @@ Follow FullStackTemplate’s rollout policy for shared changes. Record adoption 
 
 All six repositories call the same lint and test gates. Applications pass `application: true`. Infrastructure and Agent Hub pass `false`. For those callers, the gates use the base repository name to select the suite. Agent Hub runs workflow lint and permission audits separately from its Node.js tests. Its test job reads the Node version and installs dependencies from the Agent Hub repository root. The lint job uses Infrastructure’s own tools under `.github/`. Infrastructure runs its own lint, gateway, release and automation checks. Keep the job IDs and display names in each caller. GitHub builds required check names from both the caller job and the called workflow job.
 
+FullStackTemplate, Notoli, MacroMapper and Mera Mera no Mi Chest build the production frontend for changes under `frontend/`. Changes to the selected development Dockerfiles, ignore files, backend dependency manifests or frontend package manifests build both development images. Editing `ci-orchestrator.yml` selects both jobs. The gate never publishes images or deploys. Agent Hub and Infrastructure report that no application build applies. Inspect **Build / Build Results** for scope and the affected child job for the first failing step.
+
 | Caller job | Infrastructure implementation | Result |
 | --- | --- | --- |
 | Lints | [gate-lint.yml](../.github/workflows/gate-lint.yml) | Requires every applicable lint check to pass. Auto-fix requires an eligible same-repository branch at the event head. |
 | Tests | [gate-test.yml](../.github/workflows/gate-test.yml) | Requires the caller’s applicable test suites to pass. Reviewers use the job result, logs and failure artifacts. |
+| Build | [gate-build.yml](../.github/workflows/gate-build.yml) | Runs applicable builds independently of Tests. Returns `required` or `not-applicable` with a successful result. A missing, cancelled or failed required build blocks Required CI. |
 | CodeQL | [gate-codeql.yml](../.github/workflows/gate-codeql.yml) | Selects Python, JavaScript/TypeScript and Actions analysis. Returns the scope decision and language flags. |
 | Vulnerability | [gate-vulnerability.yml](../.github/workflows/gate-vulnerability.yml) | Runs Dependency Review and returns a bounded report. A failed scanner still fails the gate. |
 | Malware | [gate-malware.yml](../.github/workflows/gate-malware.yml) | Loads the scanner and dependency manifests from the Infrastructure workflow commit. Fetches the caller’s exact base and head into a separate bare Git repository and reads their npm and Python lockfiles as data. The Agent Hub root package requires a matching lockfile. Requires only `contents: read`. |
