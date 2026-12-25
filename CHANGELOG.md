@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file.
 
 - A shared Build gate checks production frontend bundles and development images independently of Tests. Required CI and Dependabot now account for Build and Clerk Kent’s bookkeeping review. Dependabot checks the full application profile even if a branch rule is missing.
 
+### Changed
+
+- Operators can track OpenAI usage separately for PR reviews, issue triage and security triage. Configure `CLERK_KENT_REVIEW_OPENAI_API_KEY` for reviews and `ROBOCOP_TRIAGE_OPENAI_API_KEY` for alerts.
+
 ## 2026-12-22
 
 ### Changed
