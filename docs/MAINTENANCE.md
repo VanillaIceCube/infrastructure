@@ -102,7 +102,7 @@ If the wait expires, check the PR timeline and remote branch after the merge. A 
 
 ### Security-alert configuration contract
 
-Infrastructure schedules the feeds and supplies the caller’s `AGENT_HUB_SECURITY_TRIAGE_*` settings, read credentials and optional `ROBOCOP_PARENT_ISSUE`. CodeQL scanning and ticket reconciliation run independently. Findings published after a feed is read are available on its next run. [Scheduled runs](WORKFLOWS.md#scheduled-runs) · [Caller setup](SETUP.md)
+Infrastructure schedules the feeds and supplies the caller’s shared `AGENT_HUB_TRIAGE_*` settings, read credentials and optional `ROBOCOP_PARENT_ISSUE`. CodeQL scanning and ticket reconciliation run independently. Findings published after a feed is read are available on its next run. [Scheduled runs](WORKFLOWS.md#scheduled-runs) · [Caller setup](SETUP.md)
 
 AgentHub owns issue matching, native field selection and recovery after a partial update. [Alert tickets and recovery](https://github.com/VanillaIceCube/agent-hub/blob/main/docs/MAINTENANCE.md#alert-tickets-and-recovery)
 
