@@ -10,7 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
-- Issue and security alert triage now share the `AGENT_HUB_TRIAGE_*` switch, model and reasoning effort. PR review settings and API keys stay separate.
+- The [setup guide](docs/SETUP.md#agent-switches) lists the shared switch, model and reasoning effort for issue and security alert triage.
 - Operators can track OpenAI usage separately for PR reviews, issue triage and security triage. Configure `CLERK_KENT_REVIEW_OPENAI_API_KEY` for reviews and `ROBOCOP_TRIAGE_OPENAI_API_KEY` for alerts.
 
 ## 2026-12-22
