@@ -180,30 +180,34 @@ test("CodeQL writes follow the unchanged scanner and its exact local caller", ()
   const before = new Map([[alert, previous]]);
   const after = new Map([[gate, read(gate)], [alert, read(alert)]]);
   const migrate = (repo = "infrastructure") => workflowMigrations(before, after, value => value, "VanillaIceCube/" + repo);
+  assert.deepEqual([...migrate().keys()], [gate]);
+  // Only the original caller qualifies for the split, before triage got its own key.
+  const caller = read(alert).replace("ROBOCOP_TRIAGE_OPENAI_API_KEY", "ROBOCOP_OPENAI_API_KEY");
+  after.set(alert, caller);
   assert.deepEqual([...migrate().keys()], [gate, alert]);
-  assert.deepEqual(changedGrants(migrate().get(alert), read(alert), alert, "VanillaIceCube/infrastructure"), []);
-  const unchanged = YAML.parse(read(alert));
+  assert.deepEqual(changedGrants(migrate().get(alert), caller, alert, "VanillaIceCube/infrastructure"), []);
+  const unchanged = YAML.parse(caller);
   unchanged.jobs.aggregate.permissions = { contents: "read" };
   after.set(alert, YAML.stringify(unchanged));
   assert.deepEqual([...migrate().keys()], [gate, alert]);
-  after.set(alert, read(alert));
+  after.set(alert, caller);
   assert.equal(migrate("notoli").size, 0);
   after.set(gate, read(gate).replace("actions/checkout", "other/checkout"));
   assert.equal(migrate().size, 0);
   after.set(gate, read(gate));
   for (const change of [
-    read(alert).replace("gate-codeql.yml", "other.yml"),
-    read(alert).replace("actions: read", "actions: write"),
-    read(alert).replace("security-events: read", "security-events: write"),
-    read(alert).replace("checks: read", "checks: read\n      packages: read"),
-    read(alert).replace("triage-security.yml@main", "other.yml@main"),
-    read(alert).replace("inputs.scan_only", "true"),
+    caller.replace("gate-codeql.yml", "other.yml"),
+    caller.replace("actions: read", "actions: write"),
+    caller.replace("security-events: read", "security-events: write"),
+    caller.replace("checks: read", "checks: read\n      packages: read"),
+    caller.replace("triage-security.yml@main", "other.yml@main"),
+    caller.replace("inputs.scan_only", "true"),
   ]) {
     after.set(alert, change);
     assert.deepEqual([...migrate().keys()], [gate]);
   }
   before.set(gate, read(gate));
-  after.set(alert, read(alert));
+  after.set(alert, caller);
   assert.deepEqual([...migrate().keys()], [alert]);
 });
 
