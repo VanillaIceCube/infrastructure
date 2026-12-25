@@ -164,7 +164,10 @@ test("PR gates deliver independent results to the same four trusted reviewers", 
     assert.deepEqual(job.permissions, code.permissions);
     assert.equal(job.with.publish, true);
     assert.deepEqual(Object.keys(job.secrets).sort(), secrets.sort());
-    for (const key of secrets) assert.equal(job.secrets[key], "${{ secrets." + key + " }}");
+    for (const key of secrets) {
+      const source = key === "CLERK_KENT_OPENAI_API_KEY" ? "CLERK_KENT_REVIEW_OPENAI_API_KEY" : key;
+      assert.equal(job.secrets[key], "${{ secrets." + source + " }}");
+    }
     const event = app ? "github.event_name == 'pull_request' && " : "";
     assert.equal(job.if, "always() && " + event +
       "vars.AGENT_HUB_PR_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository");
