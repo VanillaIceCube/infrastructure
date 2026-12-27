@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented in this file.
 
+## 2026-12-27
+
+### Fixed
+
+- Dependabot can refresh matching Docker image pins in both application Dockerfiles when the signed update omits a version classification. Nonblocking suggestions from the current successful review run can satisfy the reviewer requirement. Change requests and unresolved threads still block merging.
+
 ## 2026-12-24
 
 ### Added

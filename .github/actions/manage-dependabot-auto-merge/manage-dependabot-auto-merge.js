@@ -28,7 +28,7 @@ function repositoryChecks(repo, headSha) {
   if (repo === "infrastructure") return { independentChecks, scopedChecks };
   const checks = requiredContexts(repo).filter(name => name !== policyContext);
   if (repo !== "agent-hub") {
-    return { independentChecks: checks, scopedChecks: appScopedChecks, requireIndividualReviews: true };
+    return { independentChecks: checks, scopedChecks: appScopedChecks, application: true };
   }
 
   // AgentHub scans every language present at the PR head.
@@ -47,16 +47,21 @@ function trusted(pr, repository) {
     pr.base.ref === "main";
 }
 
-function verifyReviews(reviews, head, reviewerLogins = defaultReviewerLogins) {
+function verifyReviews(reviews, head, reviewerLogins = defaultReviewerLogins, run) {
   if (reviewerLogins.length !== defaultReviewerLogins.length || new Set(reviewerLogins).size !== reviewerLogins.length ||
       !reviewerLogins.every((login) => /^[\w-]+\[bot\]$/.test(login))) {
     throw new Error("Four distinct configured reviewer bot logins are required");
   }
+  const marker = run?.id && run.run_attempt && `\n\n<!-- agent-hub-run:${run.id}:${head}:${run.run_attempt} -->`;
   const latest = new Map();
   for (const review of [...reviews].sort((a, b) => a.id - b.id)) {
-    // A later comment does not clear a requested-changes review.
+    const login = review.user?.login;
     if (["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) {
-      latest.set(review.user?.login, review);
+      latest.set(login, review);
+    } else if (review.state === "COMMENTED" && marker && review.body?.endsWith(marker) &&
+        latest.get(login)?.state !== "CHANGES_REQUESTED") {
+      // Only a published verdict from this successful CI attempt can stand in for approval.
+      latest.set(login, review);
     }
   }
   if ([...latest.values()].some((review) => review.state === "CHANGES_REQUESTED")) {
@@ -64,8 +69,8 @@ function verifyReviews(reviews, head, reviewerLogins = defaultReviewerLogins) {
   }
   for (const login of reviewerLogins) {
     const review = latest.get(login);
-    if (review?.state !== "APPROVED" || review.user.type !== "Bot" || review.commit_id !== head) {
-      throw new Error(`Missing current-head approval: ${login}`);
+    if (!["APPROVED", "COMMENTED"].includes(review?.state) || review.user.type !== "Bot" || review.commit_id !== head) {
+      throw new Error(`Missing current-head approval or verified suggestion: ${login}`);
     }
   }
 }
@@ -91,7 +96,7 @@ function verifyChecks(rules, checks, files, policyCheckId, policy) {
   if (!required.some((check) => check.context === "Required CI" && check.integration_id === 15368)) {
     throw new Error("Required CI must be required from GitHub Actions before activation");
   }
-  if (policy.requireIndividualReviews) {
+  if (policy.application) {
     for (const name of requiredChecks.reviews) {
       if (!required.some(check => check.context === name)) throw new Error(`Reviewer is not required by branch rules: ${name}`);
     }
@@ -182,6 +187,33 @@ function verifyGatewayDigest(repo, dependencies, files) {
   }
 }
 
+function verifyDockerDigest(dependencies, files) {
+  const { dependencyName, dockerTag } = dependencies[0];
+  if (dependencies.length !== 1 || files.length !== 2) {
+    throw new Error("Expected one Docker digest update in exactly two Dockerfiles");
+  }
+  const directory = dependencyName === "python" ? "backend/docker" : "frontend/docker";
+  const image = `${dependencyName}:${dockerTag}@sha256:`;
+  let replacement;
+  for (const name of ["Dockerfile", "Dockerfile.hotswap"]) {
+    const file = files.find(item => item.filename === `${directory}/${name}`);
+    if (file?.status !== "modified" || file.previous_filename || file.additions !== 1 || file.deletions !== 1) {
+      throw new Error(`Expected only a Docker digest change in ${directory}/${name}`);
+    }
+    const edits = file.patch?.split("\n").filter(line => /^[+-]/.test(line)) ?? [];
+    const stage = dependencyName === "node" && name === "Dockerfile" ? " AS build" : "";
+    const [before, after] = edits.map(line => line.match(/@sha256:([a-f0-9]{64})/)?.[1]);
+    if (edits.length !== 2 || !before || !after || before === after ||
+        edits[0] !== `-FROM ${image}${before}${stage}` || edits[1] !== `+FROM ${image}${after}${stage}`) {
+      throw new Error("Docker digest change does not match the signed image and tag");
+    }
+    if (replacement && (replacement.before !== before || replacement.after !== after)) {
+      throw new Error("Docker digest changes must match in both Dockerfiles");
+    }
+    replacement = { before, after };
+  }
+}
+
 function verifyAlerts(dependencies, alerts) {
   const normalize = (name) => name.toLowerCase().replace(/[-_.]+/g, "-");
   for (const alert of alerts) {
@@ -256,6 +288,10 @@ async function enableAutoMerge({ github, context, core, policyCheckId, expected,
     throw new Error("PR identity or head changed after check readiness validation");
   }
   const dependencies = parseMetadata(commits[0].commit.message);
+  if (dependencies.some(dependency => dependency.dockerTag)) {
+    if (!policy.application) throw new Error("Docker digest updates require an application repository");
+    verifyDockerDigest(dependencies, files);
+  }
   const changesGateway = repo === "infrastructure" && paths.includes("compose.yml");
   if (changesGateway || dependencies.some(dependency => dependency.gatewayDigest)) {
     verifyGatewayDigest(repo, dependencies, files);
@@ -269,7 +305,7 @@ async function enableAutoMerge({ github, context, core, policyCheckId, expected,
     throw new Error("SHA-only metadata requires an exclusively GitHub Actions YAML diff; manual investigation required");
   }
   const reviews = await github.paginate(github.rest.pulls.listReviews, { ...request, per_page: 100 });
-  verifyReviews(reviews, pr.head.sha, reviewerLogins);
+  verifyReviews(reviews, pr.head.sha, reviewerLogins, context.payload.workflow_run);
   const alerts = await github.paginate(github.rest.dependabot.listAlertsForRepo, { owner, repo, state: "open", per_page: 100 });
   verifyAlerts(dependencies, alerts);
   if (currentHead.auto_merge) {

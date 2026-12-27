@@ -55,7 +55,7 @@ flowchart TD
         run["CI run completes"] --> success{"Successful PR run?"}
         success -->|No| skip["Skip Dependabot policy evaluation"]
         success -->|Yes| evaluate["Check the current PR head and evaluate Dependabot Policy"]
-        evaluate --> eligible{"Eligible Dependabot PR to main<br/>with required checks and approvals?"}
+        evaluate --> eligible{"Eligible Dependabot PR to main<br/>with passing checks and reviews?"}
         eligible -->|Yes| enable["Request native auto-merge for the expected head"]
         enable --> cleanup["Complete policy, then check for a leftover branch after auto-merge"]
         eligible -->|No| normal["Do not request auto-merge"]

@@ -399,7 +399,37 @@ test("eligible Dependabot merges require the aggregate, independent checks and f
   assert.equal(h.calls.length, 0);
 });
 
-test("approvals must come from every persona on this head; comments do not clear blockers", async () => {
+test("only a verified suggestion from this successful attempt can substitute for approval", async () => {
+  const h = harness();
+  const head = h.pr.head.sha;
+  const body = `Suggestions\n\n<!-- agent-hub-run:8:${head}:2 -->`;
+  const suggestion = { ...h.reviews[2], state: "COMMENTED", body };
+  h.reviews[2] = suggestion;
+  assert.equal(await h.enable(), "enabled");
+
+  for (const change of [
+    { body: "An ordinary comment" },
+    { body: body.replace("run:8", "run:7") },
+    { body: body.replace(":2 -->", ":1 -->") },
+    { body: body.replace(head, "old") },
+    { commit_id: "old" },
+    { state: "DISMISSED" },
+    { user: { ...suggestion.user, type: "User" } },
+    { user: { login: "other[bot]", type: "Bot" } },
+  ]) {
+    const blocked = harness();
+    blocked.reviews[2] = { ...suggestion, ...change };
+    await assert.rejects(blocked.enable(), /Missing current-head/);
+    assert.equal(blocked.calls.length, 0);
+  }
+
+  const blocked = harness();
+  blocked.reviews[2].state = "CHANGES_REQUESTED";
+  blocked.reviews.push({ ...suggestion, id: 100 });
+  await assert.rejects(blocked.enable(), /requesting changes/);
+});
+
+test("reviews must come from every persona on this head and comments do not clear blockers", async () => {
   for (const mutate of [
     (h) => { h.reviews.pop(); },
     (h) => { h.reviews[0].state = "COMMENTED"; },
@@ -742,24 +772,74 @@ test("delayed checks cannot authorize failed or changed heads", async () => {
   assert.equal(h.calls.length, 0);
 });
 
-test("application policy requires each native reviewer check and honors the matching app path filters", async () => {
-  function appHarness() {
-    const h = harness();
-    h.pr.head.repo.full_name = h.pr.base.repo.full_name = "owner/notoli";
-    h.context.repo.repo = "notoli";
-    const { requiredContexts } = require("../../scripts/plan-required-checks");
-    const names = requiredContexts("notoli").filter(name => name !== policyContext);
-    const direct = names.filter(name => name !== "Secret scan / Gitleaks" && name !== "Build / Development image builds");
-    h.rules[1].parameters.required_status_checks = [...direct.map(context => context === "Required CI"
-      ? { context, integration_id: 15368 } : { context }),
-      { context: policyContext, integration_id: 15368 }];
-    h.checks = [...h.checks.filter(check => check.name === policyContext), ...names.map((name, id) => ({
-      id, name, status: "completed", conclusion: "success", app: { id: 15368, slug: "github-actions" },
-    }))];
-    h.checks.find(check => check.name === "Lints / Lint Backend (Ruff)").conclusion = "skipped";
-    h.checks.find(check => check.name === "Build / Development image builds").conclusion = "skipped";
-    return h;
+function appHarness() {
+  const h = harness();
+  h.pr.head.repo.full_name = h.pr.base.repo.full_name = "owner/notoli";
+  h.context.repo.repo = "notoli";
+  const { requiredContexts } = require("../../scripts/plan-required-checks");
+  const names = requiredContexts("notoli").filter(name => name !== policyContext);
+  const direct = names.filter(name => name !== "Secret scan / Gitleaks" && name !== "Build / Development image builds");
+  h.rules[1].parameters.required_status_checks = [...direct.map(context => context === "Required CI"
+    ? { context, integration_id: 15368 } : { context }),
+    { context: policyContext, integration_id: 15368 }];
+  h.checks = [...h.checks.filter(check => check.name === policyContext), ...names.map((name, id) => ({
+    id, name, status: "completed", conclusion: "success", app: { id: 15368, slug: "github-actions" },
+  }))];
+  h.checks.find(check => check.name === "Lints / Lint Backend (Ruff)").conclusion = "skipped";
+  h.checks.find(check => check.name === "Build / Development image builds").conclusion = "skipped";
+  return h;
+}
+
+function dockerUpdate(image = "python") {
+  const h = appHarness();
+  const tag = image === "python" ? "3.12-slim-bookworm" : "26";
+  const directory = image === "python" ? "backend/docker" : "frontend/docker";
+  h.dependencies = [{ "dependency-name": image, "dependency-version": tag, "dependency-type": "direct:production" }];
+  h.files = ["Dockerfile", "Dockerfile.hotswap"].map(name => {
+    const stage = image === "node" && name === "Dockerfile" ? " AS build" : "";
+    const from = `FROM ${image}:${tag}@sha256:`;
+    return {
+      filename: directory + "/" + name, status: "modified", additions: 1, deletions: 1,
+      patch: `@@ -1 +1 @@\n-${from}${"a".repeat(64)}${stage}\n+${from}${"b".repeat(64)}${stage}`,
+    };
+  });
+  for (const check of h.checks) if (check.conclusion === "skipped") check.conclusion = "success";
+  return h;
+}
+
+test("paired Docker digest refreshes can merge with or without a signed update type", async () => {
+  const python = dockerUpdate();
+  python.files.reverse();
+  assert.equal(await python.enable(), "enabled");
+  const node = dockerUpdate("node");
+  assert.equal(await node.enable(), "enabled");
+  const classified = dockerUpdate("node");
+  classified.dependencies[0]["update-type"] = "version-update:semver-patch";
+  assert.equal(await classified.enable(), "enabled");
+});
+
+test("unclassified Docker metadata only permits the same pinned replacement in both Dockerfiles", async () => {
+  for (const mutate of [
+    h => h.files.pop(),
+    h => h.files.push({ filename: "README.md" }),
+    h => h.dependencies.push({ "dependency-name": "other", "update-type": "version-update:semver-minor" }),
+    h => { h.dependencies[0]["dependency-version"] = "3.13"; },
+    h => { h.dependencies[0]["dependency-type"] = "indirect"; },
+    h => { h.files[0].previous_filename = "unrelated"; },
+    h => { h.files[0].additions++; },
+    h => { delete h.files[0].patch; },
+    h => { h.files[0].patch = h.files[0].patch.replace("+FROM python", "+FROM other"); },
+    h => { h.files[1].patch = h.files[1].patch.replace("b".repeat(64), "c".repeat(64)); },
+    h => { h.files[1].patch += "\n+RUN echo unexpected"; },
+  ]) {
+    const h = dockerUpdate();
+    mutate(h);
+    await assert.rejects(h.enable(), /Docker digest|metadata is missing/);
+    assert.equal(h.calls.length, 0);
   }
+});
+
+test("application policy requires each native reviewer check and honors the matching app path filters", async () => {
   const allowed = appHarness();
   allowed.files = [{ filename: "README.md" }];
   assert.equal(await enableAutoMerge(allowed), "enabled");
