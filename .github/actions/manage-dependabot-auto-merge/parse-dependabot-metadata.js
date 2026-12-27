@@ -15,6 +15,12 @@ function parseMetadata(message) {
     const updateType = dependency["update-type"];
     const unclassified = !Object.hasOwn(dependency, "update-type");
     const version = dependency["dependency-version"];
+    // Docker tags can stay fixed while Dependabot updates only the pinned digest.
+    if (unclassified && (dependencyName === "python" || dependencyName === "node") &&
+        dependency["dependency-type"] === "direct:production" &&
+        typeof version === "string" && /^[\w][\w.-]{0,127}$/.test(version)) {
+      return { dependencyName, dockerTag: version };
+    }
     // The policy compares this digest with the exact Compose edit.
     if (unclassified && dependencyName === "nginx" && dependency["dependency-type"] === "direct:production"
         && typeof version === "string" && /^[a-f0-9]{64}$/.test(version)) {

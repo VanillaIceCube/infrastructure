@@ -86,15 +86,18 @@ If this happens, leave the PR open. Check the run, head and suite IDs. For an ol
 
 Give each CodeQL analyzer a literal job name. GitHub can report the unevaluated name expression for a skipped job, and Dependabot Policy looks up the check by its exact name.
 
-Dependabot uses the [required check profiles](../.github/config/required-checks.json) and checks paths returned by GitHub. The [auto-merge action](../.github/actions/manage-dependabot-auto-merge/manage-dependabot-auto-merge.js) supplies the default reviewer logins when caller variables are empty. An empty list selects no file-specific checks. Fetch errors propagate, and the policy still requires the independent gates and current-head reviewer approvals.
+Dependabot uses the [required check profiles](../.github/config/required-checks.json) and checks paths returned by GitHub. The [auto-merge action](../.github/actions/manage-dependabot-auto-merge/manage-dependabot-auto-merge.js) supplies the default reviewer logins when caller variables are empty. An empty list selects no file-specific checks. Fetch errors propagate.
 
-The follow-up resolves a successful CI run to its open PR into `main`. Every repo must require `Required CI` from GitHub Actions. The policy checks the signed Dependabot commit, required checks and all four reviewers’ approvals on that head before requesting native auto-merge with `expectedHeadOid`. An open alert on an updated package blocks auto-merge if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion requires separate owner authorization. [Repository configuration](SETUP.md)
+The follow-up resolves a successful CI run to its open PR into `main`. Every repo must require `Required CI` from GitHub Actions. The policy verifies the signed Dependabot commit, required checks and all four bot reviews on that head before requesting native auto-merge with `expectedHeadOid`. A bot can approve or leave a nonblocking review with Agent Hub’s marker for the successful run, head and attempt. Comments never clear a change request. GitHub still enforces thread resolution.
 
-Patch, minor and major updates can qualify individually or in groups. Every member needs valid signed metadata. When Dependabot omits the update type, the policy accepts only these cases under the same checks and approvals.
+An open alert on an updated package blocks auto-merge if its CVSS score exceeds 6.9 or is missing or invalid. Production promotion requires separate owner authorization. [Repository configuration](SETUP.md)
+
+Patch, minor and major updates can qualify individually or in groups. Every member needs valid signed metadata. When Dependabot omits the update type, the policy accepts only these cases under the same checks and reviews.
 
 - An indirect npm dependency has a numeric three-part version and the diff changes only npm lockfiles.
 - A GitHub Action has a full commit SHA and the diff changes only workflow or action YAML files.
 - Infrastructure’s Nginx update identifies a single direct production dependency and supplies the exact SHA-256 digest. The only change allowed is the matching image digest in `compose.yml`.
+- A single direct production Python or Node update in an application must keep the signed tag and change the same digest in `Dockerfile` and `Dockerfile.hotswap` under `backend/docker` or `frontend/docker`, respectively. No other edits qualify.
 
 After the policy check completes, the same action waits up to one minute for an enabled auto-merge. GitHub gets the first chance to delete the branch. If GitHub Actions merges the PR into the default branch `main` and leaves its branch behind, the action checks that the branch belongs to the same repository, starts with `dependabot/`, is unprotected and has no open PR using it as head or base. The deletion requires the reviewed commit to still be the branch tip.
 
